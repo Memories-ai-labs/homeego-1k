@@ -301,7 +301,7 @@ const BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[0,9],[9,10],[10,11
 let seg=null, T=0, playing=false;
 const VID=document.createElement("video"); VID.muted=true; VID.playsInline=true; VID.preload="auto"; VID.crossOrigin="anonymous"; let vtex=null;
 function setVideo(url){ const pl=AV.head&&AV.head.userData.plane; if(!url){ VID.removeAttribute("src"); VID.load(); if(pl) pl.visible=false; $("#pip").hidden=true; return; }
-  VID.src=url; if(!vtex){ vtex=new THREE.VideoTexture(VID); vtex.encoding=THREE.LinearEncoding; } if(pl){ pl.material.map=vtex; pl.material.needsUpdate=true; pl.visible=true; }
+  VID.src=url; try{ VID.load(); }catch(e){} if(!vtex){ vtex=new THREE.VideoTexture(VID); vtex.encoding=THREE.LinearEncoding; } if(pl){ pl.material.map=vtex; pl.material.needsUpdate=true; pl.visible=true; }
   $("#pip").hidden=!$("#oPip").checked; if(!$("#pip").firstElementChild) $("#pip").appendChild(VID); }
 function syncVideo(){ if(!seg||!seg.video||!VID.src) return; const r=+$("#speed").value; if(VID.playbackRate!==r) VID.playbackRate=r;
   if(playing){ if(VID.paused) VID.play().catch(()=>{}); if(Math.abs(VID.currentTime-T)>0.25) VID.currentTime=T; } else { if(!VID.paused) VID.pause(); if(Math.abs(VID.currentTime-T)>0.04) VID.currentTime=T; } }
