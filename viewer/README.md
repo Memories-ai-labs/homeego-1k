@@ -8,4 +8,4 @@ The viewer loads compressed geometry, low-resolution material previews and diffu
 
 Includes three.js r147 (MIT) and Shadow Hand (BSD-3-Clause, Shadow Robot Company).
 
-Memories.ai · research preview · data licence to be announced
+Memories.ai · December 2026

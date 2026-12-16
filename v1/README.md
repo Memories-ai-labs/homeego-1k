@@ -16,4 +16,4 @@ Textures are KTX2 (Basis Universal, transcoded in the browser) with JPEG fallbac
 
 Third-party code and models: three.js r147 (MIT), Basis Universal transcoder (Apache-2.0), Shadow Hand model (BSD-3, Shadow Robot Company).
 
-Memories.ai · research preview, data licence to be announced.
+Memories.ai · December 2026.

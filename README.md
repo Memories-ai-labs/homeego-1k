@@ -10,4 +10,4 @@ Static site, no build step. For a local preview run `python3 serve.py 8000` and 
 
 Includes three.js r147 (MIT) and Shadow Hand (BSD-3-Clause, Shadow Robot Company).
 
-Memories.ai · research preview · data licence to be announced
+Memories.ai · December 2026
