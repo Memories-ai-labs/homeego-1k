@@ -1,1084 +1,1257 @@
 <!doctype html>
-<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HomeEgo-1K</title>
-<link rel="preload" href="data/room/preview.jpg" as="image" fetchpriority="high">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%2312684f'/%3E%3Cpath d='M6 10L16 5L26 10V22L16 27L6 22ZM6 10L16 16L26 10M16 16V27' stroke='white' stroke-width='2' fill='none'/%3E%3C/svg%3E">
-<meta name="description" content="Walk through Sample flat in 3D and replay seven chores with synchronized head-camera video, hand tracking and interactive doors.">
+<meta name="description" content="HomeEgo-1K: 1,000 hours of egocentric video from real homes, with measured 3D hand and head motion and a simulation-ready model of each home.">
 <style>
-body{margin:0}
-/* layout: a full-bleed 3D canvas with light floating panels: brand + flat/segment list (left), view modes (top centre), tools (right), replay bar (bottom) */
 :root{
-  --scene:#eef0f2;--bg:#eef0f2;--panel:#ffffff;--panel2:#f4f5f7;--line:#e1e4e8;--fg:#1b1f24;--mute:#68707a;--accent:#d2552d;--accent-fg:#ffffff;
-  --left:#2f7bff;--right:#ff7a1a;--head:#d79b00;--shadow:0 6px 24px rgba(20,28,38,.12),0 1px 3px rgba(20,28,38,.08);
-  --f-ui:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC",system-ui,sans-serif;
-  --f-num:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  color-scheme:light;
+  --paper:#f6f6f2;--layer:#eeefea;--raised:#fff;--ink:#161715;--text:#464943;--sub:#63665e;--line:#d5d6cf;--grid:rgba(53,57,44,.13);--hot:#ff5925;--accent:#bc3a0b;--light:rgba(255,255,255,.72);--shadow:rgba(49,35,19,.24);
+  --sans:"Helvetica Neue",Arial,sans-serif;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  --wide:min(90%,1440px);--head:78px;--space:clamp(70px,7.3vw,120px);--radius:14px
 }
-:root[data-theme="dark"]{--scene:#16191d;--bg:#16191d;--panel:#1f2328;--panel2:#272c32;--line:#343a42;--fg:#e8eaed;--mute:#9aa2ad;--accent:#ff8a5c;--accent-fg:#1a0e08;--shadow:0 6px 24px rgba(0,0,0,.45);color-scheme:dark}
-*{box-sizing:border-box}
-[hidden]{display:none!important}
-html,body{height:100%}
-body{background:var(--bg);color:var(--fg);font:13.5px/1.5 var(--f-ui);overflow:hidden}
-button,select{font:inherit;color:inherit}
-button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-#stage{position:fixed;inset:0}
-#stage canvas{display:block;width:100%;height:100%;touch-action:none;outline:none}
-.fp{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);z-index:5}
-#left{left:max(14px,env(safe-area-inset-left,0px));top:calc(14px + env(safe-area-inset-top,0px));width:300px;max-height:calc(100% - 100px - env(safe-area-inset-top,0px));display:flex;flex-direction:column;overflow:hidden}
-#brand{padding:14px 16px 10px;border-bottom:1px solid var(--line)}
-#brand h1{margin:0;font-size:17px;font-weight:700;letter-spacing:.01em;display:flex;align-items:center;gap:8px}
-#brand h1 i{width:10px;height:10px;border-radius:3px;background:var(--accent);display:inline-block}
-#brand p{margin:3px 0 0;color:var(--mute);font-size:12px}
-#brand .links{display:flex;gap:12px;margin-top:6px;font-size:12px}
-#brand a{color:var(--accent);text-decoration:none}
-#brand a:hover{text-decoration:underline}
-#leftBody{overflow:auto;padding:12px 14px 14px;display:flex;flex-direction:column;gap:12px}
-.lbl{font-size:10.5px;letter-spacing:.09em;color:var(--mute);font-weight:650;margin:0 0 6px}
-.flats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
-.flats button{border:1px solid var(--line);background:var(--panel2);border-radius:8px;padding:5px 2px;cursor:pointer;font-family:var(--f-num);font-weight:650;font-size:13px;line-height:1.25}
-.flats button small{display:block;font-family:var(--f-ui);font-weight:400;font-size:10px;color:var(--mute)}
-.flats button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
-.flats button[aria-pressed="true"] small{color:inherit;opacity:.85}
-.flats button:disabled{opacity:.4;cursor:default}
-.cap{font-size:12px;color:var(--mute);display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 8px;margin:0}
-.cap dd{margin:0;color:var(--fg)}
-.segs{display:flex;flex-direction:column;gap:6px}
-.seg{display:grid;grid-template-columns:84px minmax(0,1fr);gap:9px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:5px;cursor:pointer;background:var(--panel);text-align:left}
-.seg:hover{background:var(--panel2)}
-.seg[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
-.seg .th{width:84px;height:56px;border-radius:7px;background:var(--panel2) center/cover no-repeat}
-.seg b{display:block;font-size:13px;font-weight:650}
-.seg small{color:var(--mute);font-size:11.5px;font-family:var(--f-num)}
-.mini{display:flex;gap:6px;flex-wrap:wrap}
-.btn{border:1px solid var(--line);background:var(--panel2);border-radius:8px;padding:4px 10px;cursor:pointer;font-size:12.5px}
-#modes{left:50%;transform:translateX(-50%);top:calc(14px + env(safe-area-inset-top,0px));display:flex;padding:4px;gap:3px;border-radius:12px}
-#modes button{border:0;background:transparent;border-radius:9px;padding:6px 14px;cursor:pointer;font-weight:600;font-size:13px;color:var(--mute)}
-#modes button[aria-pressed="true"]{background:var(--fg);color:var(--panel)}
-#tools{right:max(14px,env(safe-area-inset-right,0px));top:calc(14px + env(safe-area-inset-top,0px));display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border-radius:12px}
-#tools>button{width:36px;height:34px;border:0;background:transparent;border-radius:8px;cursor:pointer;font-size:12px;font-weight:650}
-#tools>button:hover{background:var(--panel2)}
-#tools hr{width:22px;border:0;border-top:1px solid var(--line);margin:2px 0}
-#gizmo{width:42px;height:42px}
-.pop{position:absolute;right:calc(100% + 8px);top:0;width:260px;padding:12px 14px;font-size:12.5px}
-.pop h3{margin:0 0 6px;font-size:14px}
-.pop label{display:flex;gap:8px;align-items:center;padding:3px 0;cursor:pointer}
-.pop p{margin:6px 0;color:var(--mute)}
-.pop p b{color:var(--fg);font-weight:600}
-#aboutPop{width:330px;max-height:70vh;overflow:auto}
-#bar{left:calc(50% + 160px);transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom,0px));width:min(820px,calc(100% - 360px));display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:14px}
-#bar .ib{width:32px;height:32px;border:0;border-radius:8px;background:transparent;cursor:pointer;font-size:14px;flex:none}
-#bar .ib:hover{background:var(--panel2)}
-#bar #play{background:var(--fg);color:var(--panel)}
-#bar #loop[aria-pressed="true"]{color:var(--accent)}
-#time{font-family:var(--f-num);font-size:12px;color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums;flex:none}
-#track{position:relative;flex:1;min-width:60px;height:28px;cursor:pointer;touch-action:none}
-#track .rail{position:absolute;left:0;right:0;top:12px;height:4px;border-radius:2px;background:var(--line)}
-#track .fill{position:absolute;left:0;top:12px;height:4px;border-radius:2px;background:var(--accent)}
-#track .knob{position:absolute;top:7px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--panel);border:2px solid var(--accent)}
-#track .mk{position:absolute;top:9px;width:9px;height:9px;margin-left:-4.5px;background:var(--head);transform:rotate(45deg);border-radius:1.5px;cursor:pointer}
-#mkTip{position:absolute;bottom:30px;transform:translateX(-50%);white-space:nowrap;font-size:11px;background:var(--fg);color:var(--panel);padding:2px 7px;border-radius:6px;pointer-events:none}
-#speed{border:1px solid var(--line);background:var(--panel2);border-radius:8px;padding:4px 6px;font-size:12px;flex:none}
-#segTag{font-size:12.5px;font-weight:600;white-space:nowrap;max-width:120px;overflow:hidden;text-overflow:ellipsis;flex:none}
-#status{left:50%;top:calc(64px + env(safe-area-inset-top,0px));transform:translateX(-50%);padding:5px 12px;font-size:12px;border-radius:9px}
-#status:empty{display:none}
-#pip{left:max(330px,env(safe-area-inset-left,0px));bottom:calc(84px + env(safe-area-inset-bottom,0px));width:256px;padding:4px;border-radius:12px;overflow:hidden}
-#pip video{display:block;width:100%;border-radius:9px}
-#pipX{display:none;position:absolute;top:4px;left:4px;width:26px;height:26px;align-items:center;justify-content:center;border:0;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;font-size:15px;line-height:1;padding:0;cursor:pointer;z-index:1}
-#prog{left:50%;transform:translateX(-50%);top:calc(100px + env(safe-area-inset-top,0px));width:min(320px,60vw);height:8px;border-radius:4px;overflow:hidden;padding:0}
-#prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
-#pad{right:max(14px,env(safe-area-inset-right,0px));bottom:calc(112px + env(safe-area-inset-bottom,0px));display:grid;grid-template-columns:repeat(3,38px);gap:4px;padding:6px;border-radius:12px}
-#pad button{height:34px;border:1px solid var(--line);background:var(--panel2);border-radius:8px;cursor:pointer;font-size:14px;touch-action:none;user-select:none}
-#pad button:active{background:var(--accent);color:var(--accent-fg)}
-#doorRead{left:50%;transform:translateX(-50%);top:calc(64px + env(safe-area-inset-top,0px));padding:5px 12px;font-size:12.5px;font-weight:600;border-radius:9px;font-variant-numeric:tabular-nums}
-#hint{right:max(14px,env(safe-area-inset-right,0px));bottom:calc(76px + env(safe-area-inset-bottom,0px));padding:4px 10px;font-size:11.5px;color:var(--mute);border-radius:8px;max-width:320px;text-align:right}
-#pins{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:hidden}
-#pins span{position:absolute;transform:translate(-50%,-100%);font-size:11.5px;font-weight:600;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:999px;padding:1px 8px;box-shadow:0 1px 4px rgba(0,0,0,.12);white-space:nowrap;margin-top:-8px}
-#pins span::after{content:"";position:absolute;left:50%;top:100%;width:1px;height:8px;background:var(--mute)}
-@media (max-width:1100px) and (min-width:761px){#bar{left:50%;width:calc(100% - 28px);bottom:calc(14px + env(safe-area-inset-bottom,0px))}#left{max-height:calc(100% - 100px)}}
-@media (max-width:760px){
-  body{overflow:auto}
-  #stage{position:relative;height:56vh}
-  #left,#modes,#tools,#bar{position:static;transform:none;left:auto;right:auto;top:auto;bottom:auto;box-shadow:none;border-radius:0;border-left:0;border-right:0;width:auto;max-height:none}
-  #ui{display:flex;flex-direction:column}
-  #modes{order:1;justify-content:center}
-  #modes button{flex:1;padding:6px 4px}
-  #bar{order:2;flex-wrap:wrap;padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px))}
-  #track{order:9;flex-basis:100%}
-  #left{order:3;overflow:visible}
-  #leftBody{overflow:visible;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
-  #brand{padding-left:max(16px,env(safe-area-inset-left,0px))}
-  #tools{order:4;flex-direction:row;justify-content:center;flex-wrap:wrap}
-  .pop{position:fixed;left:16px;right:16px;top:auto;bottom:16px;width:auto;box-shadow:var(--shadow);border:1px solid var(--line);border-radius:12px}
-  #hint{display:none}
-  #stage>#pip{position:absolute;top:max(8px,env(safe-area-inset-top,0px));right:max(8px,env(safe-area-inset-right,0px));left:auto;bottom:auto;width:33%;max-width:calc(100% - 16px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));padding:2px;border-radius:9px;z-index:6;cursor:zoom-in}
-  #stage>#pip.big{width:62%;cursor:zoom-out}
-  #stage>#pip video{border-radius:7px}
-  #stage>#pip #pipX{display:flex}
-  #pad{position:fixed;right:12px;top:calc(56vh - 92px);bottom:auto}
-  #status{position:fixed;left:16px;right:16px;top:12px;transform:none;border:1px solid var(--line);border-radius:9px}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --paper:#111212;--layer:#1b1c1c;--raised:#232525;--ink:#fafaf6;--text:#c4c5c3;--sub:#a6a7a4;--line:#343636;--grid:#ffffff20;--hot:#ff642e;--accent:#ff794b;--light:#ffffff12;--shadow:#0007}}
+:root[data-theme="dark"]{color-scheme:dark;
+  --paper:#111212;--layer:#1b1c1c;--raised:#232525;--ink:#fafaf6;--text:#c4c5c3;--sub:#a6a7a4;--line:#343636;--grid:#ffffff20;--hot:#ff642e;--accent:#ff794b;--light:#ffffff12;--shadow:#0007}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+html{scroll-padding-top:var(--head);scroll-behavior:smooth}
+::selection{background:#ffb193;color:#141412}
+a{color:inherit;text-decoration:none}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;padding:0;border:0;background:transparent}
+button,a,input{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--hot);outline-offset:5px}
+p,h1,h2,h3,figure,ul{margin:0}
+p{color:var(--text);text-wrap:pretty}
+img,video,svg{display:block;max-width:100%}
+.icon{height:1.25em;width:1.25em;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.wrap{width:var(--wide);margin-inline:auto}
+.bar,.actions,.button,.brand,nav,.nav-end,.fact strong,.label,.bar-links,.kicker,.inline,.dialog-bar{display:flex;align-items:center}
+.bar,.dialog-bar{justify-content:space-between}
+.button,.circle,.text-link,.nav-link{transition:background-color .2s,color .2s,transform .2s,border-color .2s}
+.button,.circle{display:inline-flex;align-items:center;justify-content:center;border-radius:100px;font-weight:600;line-height:1;gap:10px;white-space:nowrap}
+.button{padding:0 23px;height:54px;letter-spacing:-.02em}
+.button .icon,.text-link .icon{transition:transform .22s}
+.button:hover .ext,.text-link:hover .ext{transform:translate(2px,-2px)}
+.primary{background:var(--hot);color:#160f0c}
+.primary:hover{background:#ff7849;transform:translateY(-2px)}
+.solid{background:var(--ink);color:var(--paper)}
+.solid:hover{transform:translateY(-2px)}
+.line-btn,.circle{border:1px solid color-mix(in srgb,var(--ink) 24%,transparent)}
+.circle{width:44px;height:44px}
+.line-btn:hover,.circle:hover{background:var(--layer);border-color:var(--ink)}
+.text-link{display:inline-flex;color:var(--ink);align-items:center;font-size:15.5px;font-weight:600;letter-spacing:-.02em;gap:9px}
+.text-link:hover{color:var(--accent)}
+.text-link:hover .down{transform:translateY(3px)}
+#top{position:absolute;top:0}
+header{position:sticky;z-index:10;top:0;background:color-mix(in srgb,var(--paper) 92%,transparent);-webkit-backdrop-filter:blur(19px);backdrop-filter:blur(19px);border-bottom:1px solid var(--line)}
+.bar{height:calc(var(--head) - 1px);position:relative}
+.brand{gap:10px;font:bold 24px/1 var(--sans);letter-spacing:-1.3px}
+.brand svg{width:34px;height:36px;color:var(--hot)}
+nav{gap:clamp(24px,2.65vw,46px);height:100%}
+.nav-link{position:relative;display:flex;align-items:center;height:100%;color:var(--text);font-size:15px;letter-spacing:-.02em;font-weight:500}
+.nav-link:hover,.nav-link.current{color:var(--ink)}
+.nav-link:after{content:"";position:absolute;bottom:-1px;width:100%;height:2px;background:var(--hot);transform:scaleX(0);transition:transform .25s}
+.nav-link.current:after,.nav-link:hover:after{transform:scaleX(1)}
+.nav-end{gap:12px}
+.nav-end .button{height:42px;font-size:14px;padding-inline:18px;gap:10px}
+#theme,#menu{border:0;width:40px;height:40px}
+#theme .sun,#theme.is-dark .moon,#menu,#menu .close,#menu[aria-expanded="true"] .menu{display:none}
+#theme.is-dark .sun,#menu[aria-expanded="true"] .close{display:block}
+.hero{overflow:clip;position:relative;isolation:isolate}
+.intro{display:grid;grid-template-columns:49% 51%;align-items:center;position:relative;padding-block:clamp(26px,2.9vw,48px)}
+.copy{position:relative;z-index:2;pointer-events:none}
+.copy>*{pointer-events:auto;width:fit-content}
+.label,.kicker,.micro{font:500 12px/1.3 var(--mono);text-transform:uppercase;letter-spacing:.085em}
+.label{gap:13px;color:var(--sub);margin-bottom:26px}
+.label b{color:var(--ink);font:inherit}
+.label i{width:9px;height:9px;background:var(--hot);box-shadow:0 0 0 4px color-mix(in srgb,var(--hot) 13%,transparent);border-radius:50%;margin:0 1px 0 4px}
+.label span{color:var(--sub);opacity:.7}
+h1{font-size:min(7.55vw,121px);line-height:.98;letter-spacing:-.064em;margin:0 0 25px -.053em;white-space:nowrap}
+h1 em{margin-left:.015em;font-style:normal;color:var(--hot)}
+.copy p{font-size:clamp(18px,1.55vw,25px);line-height:1.45;letter-spacing:-.022em;max-width:23em}
+.actions{margin-top:36px;gap:30px}
+.actions .primary{gap:11px}
+.primary .play{width:16px;height:16px}
+.duration{font:500 13px/1 var(--mono);border-left:1px solid #2314104a;padding:2px 0 2px 13px;margin-left:2px}
+.stage{position:relative;width:100%;aspect-ratio:1.24;isolation:isolate}
+.stage:before,.stage:after{content:"";position:absolute;inset:-40% -45% -40% -35%;pointer-events:none;z-index:-1}
+.stage:before{background:radial-gradient(ellipse at 54% 50%,var(--light),transparent 62%)}
+.stage:after{background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:51px 46px;transform:matrix(1,-.205,.33,.89,0,0);mask-image:radial-gradient(ellipse 54% 49% at center,black 15%,transparent 85%)}
+.model{position:absolute;width:89%;height:99%;top:.5%;left:5%;will-change:transform;animation:assemble 1.2s cubic-bezier(.2,.72,.3,1)}
+.model img{height:100%;width:100%;filter:drop-shadow(0 30px 23px var(--shadow)) drop-shadow(0 8px 5px var(--shadow))}
+@keyframes assemble{from{transform:translateY(11px) scale(.94) rotate(-3deg)}}
+.pin{position:absolute;display:flex;align-items:center;justify-content:center;width:44px;height:44px;transform:translate(-50%,-50%);z-index:1}
+.pin:before,.pin:after{content:"";border-radius:50%;position:absolute;width:19px;height:19px}
+.pin:before{background:var(--hot);border:3px solid #fff;box-shadow:0 0 0 6px #ff57253d,0 2px 10px #34160455;transition:transform .2s;z-index:1}
+.pin:after{border:1.5px solid #fff;animation:pulse 3.6s ease-out infinite}
+@keyframes pulse{0%,35%{opacity:0;transform:scale(.95)}38%{opacity:.9}85%,100%{opacity:0;transform:scale(2.65)}}
+.pin span{position:absolute;display:flex;align-items:center;gap:8px;padding:8px 11px 8px 13px;border:1px solid #ffffff40;border-radius:6px;background:#161718e8;backdrop-filter:blur(10px);box-shadow:0 5px 17px #140f041a;color:#fff;white-space:nowrap;font-size:13px;line-height:1;font-weight:500;letter-spacing:-.01em;transition:background-color .22s,color .22s}
+.pin .icon{width:14px;height:14px}
+.pin:hover,.pin:focus-visible{z-index:2}
+.pin:hover:before,.pin:focus-visible:before{transform:scale(1.25)}
+.pin:hover span,.pin:focus-visible span{background:#ff5925;color:#120904;border-color:#ff5925}
+.pin .leader{position:absolute;width:70px;max-width:none;stroke:#fff;stroke-width:1.2;fill:none;filter:drop-shadow(0 1px 2px #15110585);pointer-events:none}
+.living{left:33%;top:26%}
+.living span{right:86px;bottom:53px}
+.living .leader{bottom:22px;right:22px}
+.kitchen{left:85%;top:23%}
+.kitchen span{left:86px;bottom:53px}
+.kitchen .leader{bottom:22px;left:22px;transform:scaleX(-1)}
+.kitchen:after{animation-delay:.8s}
+.bedroom{left:35%;top:76%}
+.bedroom span{right:86px;top:53px}
+.bedroom .leader{top:22px;right:22px;transform:scaleY(-1)}
+.bedroom:after{animation-delay:1.6s}
+.axes{position:absolute;right:0;bottom:0;width:82px;color:var(--sub);font:12px var(--mono)}
+.facts{display:grid;grid-template-columns:1.1fr 1fr 1fr 1fr;border-block:1px solid var(--line);padding:34px 0 38px}
+.fact{padding-right:clamp(24px,3vw,56px)}
+.fact+.fact{padding-left:clamp(24px,3vw,56px);border-left:1px solid var(--line)}
+.fact:last-child{padding-right:0}
+.fact strong{font-size:clamp(40px,4.15vw,70px);line-height:1;letter-spacing:-.065em;align-items:baseline;font-weight:500}
+.fact small{font-size:.52em;margin-left:7px;letter-spacing:-.04em;color:var(--sub)}
+.fact h3{font-size:17px;margin:14px 0 4px;letter-spacing:-.022em}
+.fact p{font-size:15px;line-height:1.47;letter-spacing:-.008em}
+@media(max-width:1200px){
+ .kitchen span{left:40px;bottom:68px}
+ .kitchen .leader{clip-path:inset(0 0 0 25px)}
+ .actions{gap:22px}.actions .button{font-size:15px;padding-inline:19px}
+ .intro{padding-block:50px}
+ .copy p{max-width:22em}
 }
-:root{--panel:#fffefa;--panel2:#f3f2ed;--scene:#e7e6df;--fg:#202623;--mute:#606961;--accent:#12684f;--line:#e0e2da;--head:#f6b42b;--shadow:0 3px 8px #1b19161c,0 12px 42px #1b19161a;--shift:114px;--brand:#12684f;--brandfg:white}
-:root[data-theme=dark]{--accent:#88e3bd;--brand:#87e4bd;--brandfg:#102921;--panel:#19221f;--panel2:#26312d;--fg:#fcfffd;--line:#35413e;--mute:#b1bdb5}
-.fp{border-color:color-mix(in srgb,var(--fg) 10%,transparent);border-radius:16px}
-button,select{cursor:pointer;transition:color .14s,background-color .14s}
-button:focus-visible{outline-offset:-2px}
-button:hover,select:hover{color:var(--accent)}
-svg{vertical-align:middle;flex:none}
-#brand{padding:18px 17px 16px}
-#brand h1{letter-spacing:-.055em;font-size:21px;line-height:1.2;gap:10px}
-#brand i{width:29px!important;height:29px!important;border-radius:9px!important;background:var(--brand)!important;color:var(--brandfg);display:grid!important;place-items:center}
-#brand p{font-size:12px;line-height:1.45;margin:9px 0 0}
-#left{width:256px;top:18px;left:18px;max-height:calc(100dvh - 36px)}
-#leftBody{padding:14px 12px;gap:14px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
-.lbl{text-transform:uppercase;letter-spacing:.12em;margin:0 4px 7px;font-size:10px}
-#cap,#flats,#foot{display:none!important}
-#jump{width:100%;padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);font:600 13px var(--f-ui);color:var(--fg)}
-.mini{flex-wrap:nowrap}
-.mini button{flex:1;white-space:nowrap;font-weight:550;font-size:12px;min-height:33px;background:var(--panel);padding:4px 7px}
-.mini button:hover,.mini button[aria-pressed=true]{background:var(--panel2);border-color:var(--accent);color:var(--accent)}
-#artBox{padding-bottom:14px;border-bottom:1px solid var(--line)}
-.segs{gap:3px}
-.seg{gap:10px;grid-template-columns:56px 1fr;padding:5px;border-width:0}
-.seg b{line-height:1.25;font-size:12.5px;letter-spacing:-.015em}
-.seg .th{width:56px;height:39px}
-.seg small{font:11px var(--f-num);display:block;margin-top:4px}
-.seg[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 9%,var(--panel));color:var(--accent);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 52%,transparent) inset}
-#trailKey{display:flex;gap:14px;margin:0 4px;font-size:11.5px;font-weight:550;color:var(--mute)}
-#trailKey span:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;background:var(--head)}
-#trailKey span:nth-child(2):before{background:var(--left)}
-#trailKey span:nth-child(3):before{background:var(--right)}
-#modes,#hint,#bar,#doorRead,#status,#prog{left:calc(50% + var(--shift))}
-#modes{top:18px;padding:5px}
-#modes button{padding:7px 15px;white-space:nowrap;letter-spacing:-.01em}
-#modes button[aria-pressed=true],#bar #play{background:var(--brand);color:var(--brandfg)}
-#tools{right:18px;top:18px;padding:5px}
-#tools>button{width:42px;font-size:11.5px}
-#tools>button:hover{color:var(--accent)}
-#tools #tLang{white-space:nowrap}
-#viewPop{max-height:80dvh;overflow:auto}
-#viewPop input{accent-color:var(--accent)}
-#pip{left:294px;bottom:108px;width:clamp(175px,15vw,250px);border:0;padding:3px}
-#pipX{display:flex;top:7px;left:7px}
-#pip:after{content:attr(data-camera);position:absolute;bottom:11px;left:11px;padding:2px 7px;background:#111b17bd;color:#fff;border-radius:5px;font-size:10px;font-weight:550;pointer-events:none}
-#bar{bottom:18px;padding:10px 14px;gap:5px;width:min(840px,calc(100% - 380px))}
-#bar #play{width:37px;height:37px;border-radius:50%;font-size:13px}
-#bar #loop{font-size:20px}
-#bar .ib{font-weight:600}
-#bar #back,#bar #fwd{font-size:24px;line-height:27px}
-#track{margin:0 10px}
-#segTag{max-width:110px}
-#hint{right:auto;transform:translateX(-50%);bottom:87px;max-width:none;text-align:center;white-space:nowrap;font-weight:500;font-size:11.5px;border:0;color:white;background:#17201dc9;pointer-events:none;box-shadow:none;padding:5px 11px}
-#pad{bottom:117px;right:18px}
-#doorRead,#status{top:77px;white-space:nowrap}
-#status:not(:empty)~#doorRead{display:none}
-#focus{border-top:1px solid var(--line)}
-body.clean #ui>:not(#tools),body.clean #tools>:not(#focus),body.clean #pins,body.clean #pip{display:none!important}
-body.clean{--shift:0px}
-body.clean #tools{opacity:.6}
-body.clean #tools:hover{opacity:1}
-#stage{background:var(--scene)}
-#stage canvas{cursor:grab}
-#stage canvas:active{cursor:grabbing}
-@media(min-width:761px) and (max-height:815px){#brand p{display:none}#leftBody{gap:10px}#brand{padding:14px}.seg{padding:4px}.seg .th{height:34px}#artBox{padding-bottom:10px}}
-@media(min-width:761px) and (max-width:1120px){
-:root{--shift:85px}
-#left{width:212px;left:10px;top:10px;max-height:calc(100% - 100px)}
-#tools{right:10px;top:10px}
-#pip{left:236px;bottom:104px;width:174px}
-#bar{width:calc(100% - 28px);left:50%}
-#modes button{padding:6px 10px}
-#hint{display:none}
-#pad{bottom:98px}
+@media(min-width:1201px){
+  .living span,.bedroom span{right:116px}
+  .living .leader,.bedroom .leader{width:100px;height:48px}
+  .kitchen span{left:60px;bottom:74px}
+  .kitchen .leader{height:69px}
+}
+
+.chapter{padding-block:var(--space)}
+.band{background:var(--layer);border-block:1px solid var(--line)}
+.section-head{display:grid;grid-template-columns:1.12fr 1fr;gap:6%;align-items:end;margin-bottom:42px}
+.kicker{gap:11px;font-weight:600;color:var(--accent);margin:0 0 18px;letter-spacing:.1em}
+.kicker:before{content:"";height:2px;width:26px;background:var(--hot)}
+h2{font-size:clamp(40px,4.1vw,66px);font-weight:600;letter-spacing:-.063em;line-height:1.04;text-wrap:balance;margin-left:-.045em}
+.section-head p,.home-info>p:not(.note),.tool-info p{font-size:clamp(17px,1.3vw,21px);line-height:1.5;letter-spacing:-.018em}
+.section-head p{max-width:52ch}
+h3{line-height:1.23;letter-spacing:-.034em;font-size:clamp(20px,1.6vw,26px)}
+.film-strip{position:relative;overflow:hidden;border-radius:var(--radius);background:#111}
+#sync{width:100%;aspect-ratio:1272/524}
+.strip-labels{position:absolute;inset:0;display:grid;grid-template-columns:repeat(3,1fr);align-items:start;pointer-events:none}
+.strip-labels span,.tag{background:#121313dd;color:#fff;backdrop-filter:blur(14px);padding:9px 13px;border:1px solid #ffffff3d;border-radius:6px;font-size:14px;font-weight:500;line-height:1.1}
+.strip-labels span{width:fit-content;margin:18px}
+.strip-labels b{font:normal 12px var(--mono);margin-right:9px;color:#ff8854}
+.transport{margin-top:20px;display:flex;align-items:center;gap:16px}
+.transport p,.cta p,.note,figcaption,footer p{font-size:15px;color:var(--sub);letter-spacing:-.01em}
+.transport .circle{flex:none}
+#toggle .icon{width:16px}
+#toggle .pause,#toggle.playing .play{display:none}
+#toggle.playing .pause{display:block}
+.transport .watch{margin-left:auto;white-space:nowrap}
+#dataset{padding-block:clamp(56px,5vw,82px)}
+#dataset .section-head{align-items:end;margin-bottom:36px}
+.mix{display:grid;grid-template-columns:42% 53%;align-items:center;justify-content:space-between}
+.wheel{position:sticky;top:calc(var(--head) + 18px);align-self:start;max-width:535px;width:100%;margin:auto}
+.chart{position:relative}
+#donut{width:100%;overflow:visible}
+#donut g{transition:opacity .22s;cursor:pointer}
+#donut path{stroke:var(--layer);stroke-width:2.4;transition:filter .18s}
+#donut .slice{stroke-width:1.1}
+#donut text{fill:#171712;font:600 19px var(--sans);letter-spacing:-.035em;pointer-events:none;text-anchor:middle;dominant-baseline:central}
+#donut.active g:not(.on){opacity:.35}
+#donut g.on path{filter:saturate(1.16)}
+#donut g.on path.target{stroke:var(--ink);stroke-width:1.5}
+.readout{position:absolute;inset:0;pointer-events:none;display:flex;flex-direction:column;gap:5px;align-items:center;justify-content:center;font-size:clamp(14px,1.2vw,18px);line-height:1.18}
+.readout span{max-width:37%;text-align:center;text-wrap:balance}
+#groupTitle{font-weight:600}
+#groupTitle:empty{display:none}
+#hours{font-size:min(4vw,56px);font-weight:600;letter-spacing:-.065em;line-height:1.1}
+#groupTitle:not(:empty)+#hours{font-size:min(3vw,44px)}
+#detail{color:var(--text);font-size:.92em}
+.key,.key span,.chips,.row-title,.chip{display:flex;align-items:center}
+.key{justify-content:center;gap:25px;margin-top:22px}
+.key span{gap:8px;font-size:14px;color:var(--text)}
+.key i{width:15px;height:15px;border-radius:100%;border:5px solid var(--sub)}
+.key span+span i{border-width:2px}
+.row{display:block;width:100%;padding:10px 12px 11px;border-top:1px solid var(--line);text-align:left;transition:background .2s}
+.row:last-child{border-bottom:1px solid var(--line)}
+.row.on{background:color-mix(in srgb,var(--color) 14%,transparent)}
+.row-title{gap:10px;font-size:17px;letter-spacing:-.022em;line-height:1.2}
+.row-title strong{margin-left:auto;white-space:nowrap;font:600 15px/1 var(--mono);letter-spacing:-.025em}
+.row-title i,.chip i{display:block;background:var(--color);border-radius:3px;width:13px;height:13px;flex:none}
+.chips{margin:6px 0 0 23px;gap:4px 6px;flex-wrap:wrap}
+.chip{border-radius:4px;background:var(--raised);color:var(--text);padding:4px 7px;gap:5px;font-size:13px;line-height:1.16;letter-spacing:-.005em}
+.chip i{width:8px;height:8px;background:var(--tint);border-radius:2px;box-shadow:inset 0 0 0 1px #1717120c}
+.chip span{white-space:nowrap;color:var(--ink);font-size:.97em;letter-spacing:0;font-variant-numeric:tabular-nums}
+.chip.target{outline:1px solid var(--color)}
+.gallery,.engines,.home-display,.tools{display:grid;gap:5%;align-items:center}
+.gallery{grid-template-columns:64% 1fr;gap:3.8%}
+.image-view,.compare{position:relative;display:block;width:100%;overflow:hidden;border-radius:var(--radius);background:var(--layer)}
+.image-view{cursor:zoom-in}
+.image-view img,.compare img{width:100%;aspect-ratio:16/9;object-fit:cover;transition:transform .6s}
+.image-view:hover img{transform:scale(1.025)}
+.expand-control{position:absolute;display:grid;place-items:center;bottom:18px;right:18px;background:#141515ca;border:1px solid #fff6;border-radius:50%;width:44px;height:44px;color:#fff}
+.room-list{display:grid;height:100%;grid-template-rows:repeat(4,1fr)}
+.scene{width:100%;display:flex;align-items:center;text-align:left;gap:5%;border-top:1px solid var(--line);position:relative}
+.scene:last-child{border-bottom:1px solid var(--line)}
+.scene img{width:32%;aspect-ratio:1.65;object-fit:cover;border-radius:6px;outline:2px solid transparent;outline-offset:3px;transition:outline-color .2s}
+.scene:hover img{outline-color:var(--sub)}
+.scene[aria-pressed="true"] img{outline-color:var(--hot)}
+.scene span{font-size:clamp(16px,1.36vw,22px);letter-spacing:-.03em;font-weight:600;line-height:1.17}
+.scene small{display:block;font-size:clamp(13px,1.05vw,17px);line-height:1.34;color:var(--sub);font-weight:400;letter-spacing:-.008em;margin-top:5px}
+#smallCaption{display:none}
+.walk{display:grid;grid-template-columns:1fr 1.13fr .92fr;gap:7%;margin-block:50px 36px}
+.walk .icon{color:var(--accent);width:32px;height:32px;margin-bottom:20px;stroke-width:1.5}
+.walk h3,.cases h3{margin-bottom:12px}
+.walk p,.cases p,.checks p{font-size:clamp(16px,1.16vw,18px);letter-spacing:-.009em}
+.cta{display:flex;gap:24px;align-items:center;border-top:1px solid var(--line);padding-top:28px}
+.cta p{max-width:68ch}
+.home-display,.tools{grid-template-columns:37% 56%;gap:7%}
+.home-info>p,.tool-info>p{margin-top:22px}
+.home-info .button{margin:32px 0 14px}
+.home-info .note{margin:0;max-width:47ch;font-size:14px}
+#openFlat{background:#eeeff1}
+#flat{object-fit:contain;aspect-ratio:1.65;padding:12px}
+#flatCaption,.engines figcaption{margin-top:12px}
+.flat-list{margin-top:42px;display:grid;grid-template-columns:repeat(7,1fr);gap:16px}
+.flat-choice{font-size:15px;color:var(--text);letter-spacing:-.02em;text-align:left}
+.flat-choice img{width:100%;object-fit:contain;aspect-ratio:1.57;background:#eeeff1;padding:6px;border-radius:7px;border:1px solid #15151515;transition:outline-color .3s;outline:2px solid transparent;outline-offset:3px}
+.flat-choice span{display:block;margin-top:12px}
+.flat-choice:hover img{outline-color:var(--sub)}
+.flat-choice[aria-pressed="true"]{color:var(--ink);font-weight:600}
+.flat-choice[aria-pressed="true"] img{outline-color:var(--hot)}
+.engines{grid-template-columns:60% 35%}
+.compare{--split:50%;isolation:isolate}
+.compare input{position:absolute;inset:0;height:100%;width:100%;margin:0;cursor:ew-resize;opacity:0;touch-action:pan-y}
+.compare:focus-within{outline:3px solid var(--hot);outline-offset:4px}
+.base-render{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+.tag{position:absolute;top:18px}
+.left{left:18px}
+.right{right:18px}
+.divider{position:absolute;top:0;height:100%;width:2px;background:#fff;left:var(--split);transform:translateX(-50%);box-shadow:0 0 8px #0004}
+.divider span{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#fff;color:#131414;border-radius:100%;padding:13px;box-shadow:0 2px 12px #17161444}
+.checks .micro{color:var(--sub);margin-bottom:15px}
+.checks>div+div{display:grid;grid-template-columns:36% 1fr;gap:7%;align-items:center;border-top:1px solid var(--line);padding:26px 0}
+.checks>div:last-child{border-bottom:1px solid var(--line)}
+.checks strong{font-size:clamp(38px,4.05vw,65px);font-weight:500;letter-spacing:-.07em;line-height:1}
+.checks strong span{color:var(--sub);font-size:.66em;letter-spacing:-.055em}
+.tools{margin-top:var(--space);border-top:1px solid var(--line);padding-top:var(--space);scroll-margin-top:var(--head)}
+.tool-strip{display:flex;align-items:center;justify-content:space-between;gap:5px;margin-bottom:20px;flex-wrap:wrap}
+.tool-strip button{padding:8px clamp(10px,1.15vw,22px);font-size:15px;font-weight:500;letter-spacing:-.015em;border-radius:99px;color:var(--text);border:1px solid var(--line)}
+.tool-strip button:hover{border-color:var(--sub)}
+.tool-strip button[aria-pressed=true]{color:var(--paper);background:var(--ink)}
+.specimens{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.specimens figure{min-width:0}
+.specimens figure>div{display:grid;place-items:center;width:100%;aspect-ratio:1.16;background:white;border-radius:9px;overflow:hidden}
+.specimens svg{width:88%}
+.specimens figure:first-child svg{width:100%;height:100%;object-fit:cover}
+.specimens figcaption{margin-top:10px;text-align:center}
+.cases{display:grid;grid-template-columns:1fr 1fr;column-gap:6%}
+.cases article{padding:38px 0 40px;border-top:1px solid var(--line)}
+.cases .micro{color:var(--sub);margin-bottom:32px}
+.cases .micro span{color:var(--accent);font-weight:600}
+.cases h3{font-size:clamp(22px,1.95vw,32px)}
+.cases p{max-width:60ch}
+#uses{padding-bottom:calc(var(--space) - 38px)}
+.footer-info{padding-block:44px}
+.footer-info>.bar{height:auto;gap:24px}
+.footer-info>.bar+.bar{border-top:1px solid var(--line);margin-top:28px;padding-top:26px}
+footer .text-link{font-size:15px}
+body:has(dialog[open]){overflow:hidden}
+dialog{color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:0;width:min(92vw,1280px,141vh);max-height:96dvh;outline:0;overscroll-behavior:contain}
+dialog[open]{animation:open .26s ease-out}
+@keyframes open{from{transform:scale(.975) translateY(8px)}}
+dialog::backdrop{background:#08090ad9;backdrop-filter:blur(8px)}
+.dialog-bar{padding:12px 20px;gap:14px}
+.dialog-bar span{color:var(--sub)}
+.dialog-bar h3{font-size:18px}
+.dialog-bar h3 span{margin:0 8px}
+.inline{gap:12px}
+dialog video{width:100%;max-height:70dvh;aspect-ratio:16/9;background:#090a0b}
+dialog p{font-size:16px;line-height:1.42}
+#film p{margin:18px 22px}
+#full{width:100%;max-height:72dvh;object-fit:contain;background:#101010}
+#full.plan{background:#eeeff1}
+.divider span{width:46px;height:46px}
+#dataset .section-head{margin-bottom:26px}
+#dataset{padding-top:clamp(42px,3.4vw,70px)}
+#replay{padding-block:clamp(56px,4.7vw,90px)}
+#replay .section-head{margin-bottom:29px}
+.row{padding-block:7px}
+.chips{margin-top:5px}
+.key{margin-top:16px}
+@media(min-width:1000px) and (max-height:820px){
+  #dataset{padding-top:38px}
+  .row{padding-block:6px}
+  .wheel{max-width:66vh}
+  .readout{font-size:15px}
+  #hours{font-size:min(3.8vw,6.5vh)}
+  #groupTitle:not(:empty)+#hours{font-size:min(3vw,5.5vh)}
+}
+footer{padding:0}
+.footer-info{padding-block:44px}
+.closing{position:relative;display:flex;align-items:center;isolation:isolate;overflow:hidden;min-height:min(35vw,600px);background:#0b0e13;color:white}
+.closing img{position:absolute;z-index:-1;bottom:-2%;right:0;width:min(64%,1120px);clip-path:polygon(0 86%,53% 0,100% 0,100% 100%,0 100%);pointer-events:none;mask-image:linear-gradient(90deg,transparent,black 22%)}
+.outro-title{font-size:min(7.1vw,115px);font-weight:700;line-height:1;letter-spacing:-.065em;margin-left:-.045em}
+.outro-title span{color:var(--hot);margin-left:.015em}
+.closing .text-link{color:white}
+.closing .text-link:hover{color:var(--hot)}
+.closing .text-link .play{width:15px}
+@media(min-width:1850px){
+ .closing img{right:calc(50% - 920px);mask-image:linear-gradient(90deg,transparent,black 21%,black 86%,transparent)}
+}
+.case-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+.case-title .micro{margin:0;font-size:13px;letter-spacing:.08em}
+.drawing{height:50px;stroke:var(--text);fill:none;overflow:visible}
+.drawing circle,.drawing .plane{fill:var(--layer)}
+.drawing .orange{fill:color-mix(in srgb,var(--hot) 21%,var(--layer));stroke:var(--accent)}
+.drawing .arm{stroke:var(--accent)}
+.drawing .ink{stroke:var(--accent);fill:var(--hot)}
+#uses{padding-top:clamp(54px,5vw,90px)}
+.cases article{padding:26px 0 34px}
+
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+@media(max-width:1140px){
+ .fact,.fact+.fact{padding-inline:22px}.fact:first-child{padding-left:0}.fact:last-child{padding-right:0}
+ .fact h3{font-size:16px}.fact p{font-size:14px}
+ .stage{aspect-ratio:1.13}
+ .living span,.bedroom span{right:80px}
+ .actions .primary{gap:8px}.actions{gap:19px}
+ .actions .text-link{font-size:15px}
+ .section-head{gap:4%}.section-head p{font-size:17px}
+ .mix{grid-template-columns:41% 56%}
+ .readout{gap:3px}
+ #detail{font-size:13px}
+ .chips{margin-left:0}
+ .tool-strip button{font-size:14px;padding:7px 14px}
+ .checks>div+div{padding-block:18px}
+ .tools,.home-display{grid-template-columns:40% 55%;gap:5%}
+ .flat-list{gap:13px}
+}
+@media(max-width:1000px){
+ :root{--head:68px;--wide:91%}
+ #menu{display:inline-flex}
+ .nav-end{gap:8px}
+ nav{position:absolute;top:100%;right:-5%;width:110%;height:auto;display:none;flex-direction:column;gap:0;align-items:stretch;background:var(--paper);border-bottom:1px solid var(--line);padding:5px 5% 22px;box-shadow:0 18px 18px #0001}
+ nav.expanded{display:flex}
+ .nav-link{font-size:18px;padding-block:14px;border-top:1px solid var(--line)}
+ .nav-link:after{display:none}
+ .nav-link.current{color:var(--accent)}
+ .copy p{max-width:95%;font-size:17px}
+ .copy h1{margin-bottom:20px}
+ .label{margin-bottom:19px}
+ .actions{gap:16px;margin-top:26px}
+ .actions .button{padding-inline:16px;height:48px;font-size:14px}
+ .actions .text-link{gap:6px;font-size:14px}
+ .duration{font-size:12px;padding-left:8px}
+ .axes{width:60px;right:-2%}
+ .model{width:90%;height:97%;top:1.5%;left:6%}
+ .pin span{font-size:12px;padding:7px 8px;gap:6px}
+ .pin .leader{width:52px;height:40px;clip-path:none}
+ .pin:before,.pin:after{width:16px;height:16px}
+ .living span{bottom:47px;right:70px}
+ .bedroom span{top:47px;right:70px}
+ .kitchen .leader{transform:rotate(-90deg) scaleX(-1);transform-origin:bottom left}
+ .kitchen span{left:auto;right:-32px;bottom:70px}
+ .facts{grid-template-columns:1fr 1fr;padding:0}
+ .fact,.fact+.fact{padding:26px}
+ .fact:nth-child(odd){padding-left:0;border-left:0}
+ .fact:nth-child(even){padding-right:0}
+ .fact:nth-child(n+3){border-top:1px solid var(--line)}
+ .fact h3{margin-top:10px}
+ .section-head{grid-template-columns:1fr;gap:16px;margin-bottom:30px}
+ .section-head p{max-width:68ch}
+ .section-head h2,h2{font-size:clamp(38px,5.4vw,50px)}
+ .kicker{margin-bottom:13px}
+ .mix{grid-template-columns:41% 55%;align-items:start}
+ .wheel{margin:0 auto;top:calc(var(--head) + 35px)}
+ .key{gap:15px}
+ .key span{font-size:13px}
+ .row-title{font-size:16px}
+ .row-title strong{font-size:14px}
+ .row{padding:10px 4px}
+ .readout{font-size:13px}
+ #detail{font-size:12px}
+ .transport{gap:12px}
+ .transport p{font-size:14px}
+ .gallery{display:flex;flex-direction:column;align-items:stretch;gap:16px}
+ .room-list{display:grid;grid-template: auto / repeat(4,1fr);gap:16px}
+ .scene,.scene:last-child{display:block;border:0;align-self:start}
+ .scene img{width:100%;aspect-ratio:16/9}
+ .scene span{display:block;margin-top:13px}
+ .walk{gap:4%;margin-top:36px}
+ .walk h3{font-size:19px}.walk p{font-size:15px}
+ .cta p{font-size:14px}
+ .engines{display:block}
+ .checks{display:grid;grid-template-columns:repeat(3,1fr);gap:0 4%;margin-top:36px}
+ .checks .micro{grid-column:1/-1}
+ .checks>div+div{display:block;padding-bottom:0}
+ .checks>div:last-child{border-bottom:0}
+ .checks strong{display:block;margin-bottom:12px}
+ .home-info>p{margin-top:16px}
+ .home-info .button{margin:22px 0 12px}
+ .home-info .note{font-size:13px}
+ #flat{aspect-ratio:1.15}
+ .flat-choice{font-size:13px}
+ .tools{display:block}
+ .tool-strip{margin-top:26px;justify-content:flex-start;gap:10px}
+ .tool-strip button{font-size:15px}
+ .tool-info p{margin-top:15px}
+ .tool-show{max-width:720px}
+ footer .text-link{font-size:14px}
+ .cases .micro{margin-bottom:20px}
+ .cases article{padding-block:30px}
+}
+@media(max-width:800px){
+ .actions{gap:14px}.actions .button{padding-inline:13px}
+ .copy p{font-size:16px}
+ .intro{padding-block:44px}
+ .strip-labels span{font-size:12px;margin:10px;padding:7px 9px}
+ .strip-labels b{font-size:11px;margin-right:6px}
+ .home-display{display:block}
+ .home-info h2 br{display:none}
+ .home-info h2 br:after{content:" "}
+ .home-info .note{max-width:60ch}
+ .home-info{margin-bottom:26px}
+ #flat{aspect-ratio:1.4}
+ .flat-list{grid-template-columns:repeat(4,1fr);gap:16px;margin-top:24px}
+ .flat-choice span{margin-top:8px}
+ .mix{display:block}
+ .wheel{position:static;max-width:425px;margin-bottom:24px}
+ .readout{font-size:16px}
+ #detail{font-size:14px}
+ #hours{font-size:44px}
+ #groupTitle:not(:empty)+#hours{font-size:32px}
+ .chips{margin-top:8px}
+ .row-title{font-size:17px}
+ .row-title strong{font-size:15px}
+ .row{padding-block:14px}
+ .chip{padding-block:5px}
+ .cta{gap:18px}
+ .footer-info>.bar+.bar{flex-direction:column;gap:14px;align-items:start}
 }
 @media(max-width:760px){
-:root{--shift:0px}
-#stage{height:56svh}
-body.clean #stage{height:100dvh}
-#left,#bar,#modes,#tools{position:static;transform:none;width:auto;max-height:none;border-radius:0}
-#tools{order:3;display:flex;flex-flow:row nowrap;gap:0;justify-content:space-evenly;padding:2px}
-#tools>button{font-size:11px;min-width:31px;width:auto;padding:0 7px;height:36px}
-#tools hr,#gizmo{display:none}
-#left{order:4}
-#leftBody{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding-bottom:26px}
-#leftBody>*{min-width:0}
-#recordings,#trailKey{grid-column:span 2}
-#jump{height:34px;font-size:12px;padding:4px}
-#artBox{padding-bottom:0;border:0}
-#brand{padding:12px 14px}
-#brand h1{font-size:18px}
-#brand p{display:none}
-#modes{padding:4px}
-#modes button{padding:7px 3px;font-size:12px}
-#bar{gap:3px;justify-content:space-between;padding:6px 10px}
-#bar .ib{width:26px}
-#bar #play{width:33px;height:33px}
-#segTag{display:none}
-#track{height:26px}
-#time{font-size:11px}
-#pad{position:absolute;right:10px;top:calc(56svh - 97px);bottom:auto;grid-template-columns:repeat(3,34px)}
-#doorRead,#status{top:10px;font-size:11px;left:10px;right:auto;max-width:56%;white-space:normal;transform:none}
-#prog{top:64px}
-#stage>#pip{top:9px;right:9px}
-#pip:after{display:none}
-#viewPop,#aboutPop{width:auto;max-height:72svh;overflow:auto}
-body.clean #tools{position:fixed;top:8px;right:8px;left:auto;bottom:auto;border-radius:9px}
+ :root{--wide:min(89.75%,560px);--space:60px;--radius:10px}
+ .bar{width:92%}
+ .brand{font-size:21px;gap:7px;letter-spacing:-1px}
+ .brand svg{width:28px}
+ .nav-end .button{font-size:13px;height:38px;padding-inline:14px;gap:7px}
+ .intro{display:flex;flex-direction:column;gap:34px;padding:44px 0 32px}
+ .copy{width:100%}
+ .copy p{font-size:18px;max-width:28em;line-height:1.42}
+ .copy h1{font-size:min(15.33vw,96px);margin-bottom:17px;letter-spacing:-.066em}
+ .label{font-size:11.5px;margin-bottom:18px}
+ .actions{gap:24px;margin-top:24px}
+ .actions .button{padding-inline:19px}
+ .stage{width:94%;aspect-ratio:1.16}
+ .stage:after{background-size:36px 33px;inset:-26% -50%}
+ .model{width:89%;left:6%;height:100%;top:0}
+ .model img{filter:drop-shadow(0 14px 13px var(--shadow)) drop-shadow(0 5px 3px var(--shadow))}
+ .living{left:32%}
+ .living span,.bedroom span{right:66px}
+ .kitchen span{bottom:66px}
+ .axes{width:48px}
+ .fact,.fact+.fact{padding-block:23px}
+ .fact:nth-child(even){padding-left:19px}.fact:nth-child(odd){padding-right:14px}
+ .fact p{line-height:1.4}
+ .fact strong{font-size:clamp(36px,9vw,42px)}
+ .fact h3{font-size:16px}
+ .kicker{font-size:11px}
+ .section-head p,.tool-info p,.home-info>p:not(.note){font-size:16.5px}
+ .section-head{gap:12px;margin-bottom:24px}
+ h2,.section-head h2{font-size:clamp(34px,8.75vw,44px);letter-spacing:-.055em}
+ .walk,.cases{display:block}
+ .walk>div{display:grid;grid-template-columns:30px 1fr;gap:6px 13px;align-items:center}
+ .walk>div+div{margin-top:24px}
+ .walk h3,.walk .icon{margin:0}
+ .walk p{grid-column:2}
+ .walk .icon{width:26px;height:26px}
+ .cta{flex-direction:column;align-items:start;gap:13px}
+ .scene span{display:none}
+ #smallCaption{display:block;font-size:15px;color:var(--text)}
+ .room-list{gap:12px}
+ .expand-control{height:36px;width:36px;bottom:12px;right:12px}
+ .transport{display:grid;grid-template-columns:auto 1fr;gap:14px;margin-top:14px}
+ .transport p{grid-area:2/1/3/3}
+ .transport .watch{margin-left:0;margin-right:auto}
+ .strip-labels span{font-size:11px;white-space:nowrap;padding:5px 7px;margin:7px}
+ .strip-labels b{display:none}
+ .tag{font-size:12px;padding:7px 8px;top:10px}
+ .left{left:10px}.right{right:10px}
+ .divider span{height:36px;width:36px;padding:8px}
+ .checks{display:block;margin-top:28px}
+ .checks>div+div{display:grid;grid-template-columns:30% 1fr;gap:6%;padding-block:16px}
+ .checks strong{margin:0}
+ .checks p{font-size:15px}
+ .tools{margin-top:40px;padding-top:50px}
+ .tool-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+ .tool-strip button{padding:9px 4px;font-size:14px}
+ .specimens{gap:6px}
+ .specimens figcaption{font-size:13px}
+ .cases article{padding-block:26px}
+ .cases .micro{margin-bottom:12px}
+ .cases h3{font-size:23px;max-width:32ch}
+ .cases p{font-size:15.5px}
+ #uses{padding-bottom:26px}
+ footer .bar{width:100%}
+ 
+ footer p{font-size:14px}
+ .dialog-bar{padding:10px 14px}
+ .dialog-bar h3{font-size:16px}
+ dialog{width:96vw;max-width:96vw;border-radius:10px}
+ dialog p{font-size:14px}
+ #film p{margin:16px}
+ .inline{gap:6px}
 }
-body:not(.ready) #stage{background:var(--scene) url(data/room/preview.jpg) center center/cover no-repeat}
-body:not(.ready) #stage>*,
-body:not(.ready) #ui>:not(#status):not(#prog){visibility:hidden}
-body:not(.ready) #status,body:not(.ready) #prog{position:fixed;left:50%;top:auto;bottom:14%;transform:translateX(-50%);max-width:none;white-space:nowrap}
-body:not(.ready) #status{padding:10px 18px;font-weight:600}
-body:not(.ready) #prog{height:4px;width:170px;bottom:calc(14% - 11px)}
-#ui #aboutPop hr{border:none;border-top:1px solid var(--line)}
-#viewPop label{line-height:1.35}
-@media(max-width:380px){#bar{gap:0;padding:6px}#time{font-size:10px}#tools>button{padding:0 4px}.mini button{font-size:11px;padding:4px}}
+@media(max-width:530px){
+ :root{--head:62px}
+ .nav-end{gap:5px}
+ .nav-end .button .open-word{display:none}
+ .nav-end .button{padding-inline:13px;height:35px}
+ #menu,#theme{width:35px}
+ .actions{justify-content:space-between;width:100%;gap:10px}
+ .actions .button{padding-inline:16px}
+ .stage{width:100%}
+ .pin span{font-size:11px}
+ .kitchen span{bottom:58px;right:-25px}
+ .living span,.bedroom span{right:56px}
+ .living span{bottom:40px}
+ .bedroom span{top:40px}
+ .pin .leader{width:38px;height:32px}
+ .pin:before,.pin:after{width:14px;height:14px;border-width:2px}
+ .pin:before{box-shadow:0 0 0 4px #ff57253d,0 2px 10px #34160455}
+ .readout{font-size:14px;gap:3px}
+ #detail{font-size:12px}
+ #hours{font-size:10vw}
+ #groupTitle:not(:empty)+#hours{font-size:7vw}
+ .key{margin-top:10px}
+ .flat-list{gap:14px 10px}
+ .flat-choice img{aspect-ratio:1.25;padding:2px}
+ .flat-choice{font-size:12px}
+ #flat{aspect-ratio:1.28}
+ .film-strip{background:transparent;overflow:visible}
+ .strip-labels{position:static;align-items:center;gap:4px}
+ .strip-labels span{padding:0;text-align:center;font-size:12px;color:var(--text);margin:10px auto 0;border:0;background:none}
+ #sync{border-radius:9px}
+ .actions .text-link{font-size:14px}
+ .cta .button{font-size:15px;height:50px}
+}
+@media(max-width:375px){
+ .brand{font-size:18px;gap:5px}
+ .brand svg{width:24px}
+ .nav-end{gap:2px}
+ .nav-end .button{padding:0 10px;gap:3px;font-size:12px}
+ .actions .button{font-size:13px;padding-inline:14px;gap:6px}
+ .actions .text-link{font-size:13px}
+ .actions .duration{display:none}
+ .fact,.fact+.fact{padding-block:20px}
+ .fact h3{font-size:15px}
+ .fact p{font-size:13px}
+ .fact strong{font-size:33px}
+ .flat-list{grid-template-columns:repeat(3,1fr)}
+ .pin span{font-size:10px}
+ .living span,.bedroom span{right:47px}
+ .strip-labels span{font-size:11px}
+ .readout{font-size:12px}
+ #detail{font-size:11px}
+ .checks>div+div{grid-template-columns:34% 1fr}
+ .checks strong{font-size:32px}
+ .specimens figcaption{font-size:12px}
+}
+@media(max-width:1000px){
+ .closing .actions{margin-top:22px}
+ .closing .button{height:44px}
+}
+@media(max-width:760px){
+ .footer-info{padding-block:34px}
+ .closing{display:block;padding:44px 0 0}
+ .closing img{position:relative;display:block;width:100%;mask-image:none}
+ .closing .wrap{margin-bottom:8px}
+ .outro-title{font-size:min(15vw,93px)}
+ .closing{display:flex;flex-direction:column-reverse}
+ .closing .actions{gap:22px;justify-content:start}
+}
+@media(max-width:530px){
+ .closing .actions{justify-content:space-between;gap:10px}
+ .closing .actions .button{font-size:14px}
+ .closing .text-link{font-size:13px}
+}
+@media(max-width:375px){
+ .closing .actions .button{font-size:12px;padding:0 10px}
+ .closing .text-link{font-size:12px}
+}
+@media(max-width:760px){
+ .cases .case-title{margin-bottom:13px}
+ .case-title .micro{font-size:12px;margin:0}
+ .drawing{height:42px}
+ .cases article{padding:20px 0 26px}
+}
+@media(min-width:761px) and (max-width:1100px){
+ .living span,.bedroom span{right:52px}
+ .living .leader,.bedroom .leader{width:36px;height:41px}
+ .living span{bottom:46px}
+ .bedroom span{top:46px}
+ .kitchen .leader{width:47px;height:41px;clip-path:none;transform:rotate(-90deg) scaleX(-1);transform-origin:bottom left}
+ .kitchen span{bottom:66px;right:-32px;left:auto}
+}
+@media(min-width:1001px) and (max-height:830px){
+ :root{--head:66px}
+ .intro{padding-block:2.2vw}
+ .facts{padding-block:22px}
+ .fact h3{font-size:16px;margin:9px 0 3px}
+ .fact p{font-size:14px}
+}
+@media(min-width:1150px) and (max-height:830px){
+ .intro{padding-block:1.65vw}
+ .stage{aspect-ratio:1.28}
+ #dataset{padding:26px 0 36px}
+ #dataset>.wrap{display:grid;grid-template-columns:40% 57%;grid-template-rows:auto 1fr;justify-content:space-between;align-items:center}
+ #dataset .section-head{display:block;margin:0 0 14px}
+ #dataset h2{font-size:min(3.65vw,50px)}
+ #dataset .kicker{margin-bottom:12px}
+ #dataset .section-head p{font-size:16px;margin-top:12px}
+ .mix{display:contents}
+ .legend{grid-area:1/2/3/3}
+ .wheel{max-width:min(53vh,100%);margin:auto;top:calc(var(--head) + 15px)}
+ .readout{font-size:14px}
+ #groupTitle:not(:empty)+#hours{font-size:min(4.2vh,33px)}
+ #detail{font-size:13px}
+ .key{margin-top:8px}
+}
+.pgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+.pgrid figure{margin:0}
+.pgrid figcaption{margin-top:10px;color:var(--sub);font-size:14px}
+.pcmp{--split:50%;position:relative;display:block;width:100%;overflow:hidden;border-radius:var(--radius);background:var(--layer);isolation:isolate}
+.pcmp img{width:100%;display:block;aspect-ratio:1344/768;object-fit:cover}
+.pcmp .pcmp-top{position:absolute;inset:0;height:100%;clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+.pcmp input{position:absolute;inset:0;height:100%;width:100%;margin:0;cursor:ew-resize;opacity:0;touch-action:pan-y}
+.pcmp:focus-within{outline:3px solid var(--hot);outline-offset:4px}
+@media (max-width:760px){.pgrid{grid-template-columns:minmax(0,1fr)}}
+.specimens .m3d{position:relative;cursor:grab;touch-action:none}
+.specimens .m3d:active{cursor:grabbing}
+.specimens .m3d canvas{width:100%!important;height:100%!important;display:block}
+.specimens .m3d .ld{position:absolute;inset:auto 0 10px 0;text-align:center;font-size:12px;color:#6b6f75}
+footer .closing{min-height:0!important;padding:64px 0!important}
+[data-public-flats="0"] .other-flats,[data-public-flats="1"] .flats-note{display:none}
+.home-info .note a{text-decoration:underline;text-underline-offset:3px;color:var(--ink)}
+.flats-note{margin-top:32px;font-size:15px;color:var(--sub)}
 </style>
-
-<div id="stage"><div id="pins"></div></div>
-<div id="ui">
-  <section id="left" class="fp">
-    <div id="brand">
-      <h1><i><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 9.5v5l4.5 2.5"/></svg></i>HomeEgo-1K 房间</h1>
-      <p>7 套真实公寓，每套一个最好的重建版本 + 在这套房里录的家务</p>
-      
+</head>
+<body>
+<div id="top"></div>
+<header>
+  <div class="wrap bar">
+    <a href="#top" class="brand" aria-label="Memories.ai, back to top">Memories.ai</a>
+    <nav aria-label="Sections" id="nav">
+      <a class="nav-link current" href="#top">Overview</a>
+      <a class="nav-link" href="#dataset">Dataset</a>
+      <a class="nav-link" href="#real">Photo vs rebuild</a>
+      <a class="nav-link" href="#simulation">Simulation</a>
+      <a class="nav-link" href="#uses">Use cases</a>
+    </nav>
+    <div class="nav-end">
+      <button class="circle" id="theme" aria-label="Switch theme"><svg class="icon sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4.2 4.2l1.5 1.5m12.6 12.6 1.5 1.5M4.2 19.8l1.5-1.5M18.3 5.7l1.5-1.5"/></svg><svg class="icon moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14A9.2 9.2 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg></button>
+      <a class="button solid" href="viewer/"><span><span class="open-word">Open </span>3D viewer</span> <svg class="icon ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+      <button class="circle" aria-label="Toggle navigation" aria-controls="nav" aria-expanded="false" id="menu"><svg class="icon menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8h20M2 16h20"/></svg><svg class="icon close" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
     </div>
-    <div id="leftBody">
-      <div><p class="lbl">样板间</p><select id="jump" aria-label="前往房间"><option value="">前往房间</option><option value="living">客厅</option><option value="hall">玄关柜</option><option value="kitchen">厨房</option><option value="sink">水槽</option><option value="dining">餐厅</option><option value="bedroom">卧室</option><option value="suite">主卧</option><option value="bath">卫生间</option><option value="balcony">阳台</option></select><div class="flats" id="flats"></div></div>
-      <dl class="cap" id="cap"></dl>
-      <div id="artBox" hidden><p class="lbl">61 扇门与抽屉</p>
-        <div class="mini"><button class="btn" id="openAll">全部打开</button><button class="btn" id="closeAll">全部关上</button></div></div>
-      <div id="recordings"><p class="lbl">录制的片段</p><div class="segs" id="segs"></div></div>
-      <div id="trailKey"><span>头部</span><span>左手</span><span>右手</span></div><p id="foot" class="cap" style="display:block;margin:4px 0 0;font-size:11px" hidden></p>
+  </div>
+</header>
+<main>
+  <div class="hero">
+    <div class="wrap intro">
+      <div class="copy">
+        <div class="label"><i></i><b>Dataset release</b><span>/</span>Dec 2026</div>
+        <h1>HomeEgo<em>-1K</em></h1>
+        <p>1,000 hours of egocentric video from real homes. Every hour pairs measured 3D hand and head motion with a simulation-ready model of the same home.</p>
+        <div class="actions">
+          <button class="button primary watch"><svg class="icon play" viewBox="0 0 24 24" aria-hidden="true"><path stroke="none" fill="currentColor" d="M5 3.83c0-1.5 1.6-2.4 2.9-1.6L21 10.5a1.8 1.8 0 0 1 0 3.1L7.9 21.8A1.9 1.9 0 0 1 5 20.15Z"/></svg> Watch overview <span class="duration">0:30</span></button>
+          <a class="text-link" href="#dataset">Explore data <svg class="icon down" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18m-8-8 8 8 8-8"/></svg></a>
+        </div>
+      </div>
+      <div class="stage" role="group" aria-label="Explore the sample flat">
+        <div class="model">
+          <img src="media/cutaway.webp" alt="A cutaway of the rebuilt sample flat with a humanoid at the entrance cabinet" fetchpriority="high">
+          <button class="pin living" data-room="0" aria-label="View living room"><svg aria-hidden="true" class="leader" preserveAspectRatio="none" viewBox="0 0 70 48"><path d="M0 0H22L70 48"/></svg><span>Living room <svg class="icon ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></span></button>
+          <button class="pin kitchen" data-room="1" aria-label="View kitchen"><svg aria-hidden="true" class="leader" preserveAspectRatio="none" viewBox="0 0 70 48"><path d="M0 0H22L70 48"/></svg><span>Kitchen <svg class="icon ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></span></button>
+          <button class="pin bedroom" data-room="2" aria-label="View bedroom"><svg aria-hidden="true" class="leader" preserveAspectRatio="none" viewBox="0 0 70 48"><path d="M0 0H22L70 48"/></svg><span>Bedroom <svg class="icon ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></span></button>
+        </div>
+        <svg viewBox="0 0 88 82" class="axes" aria-hidden="true">
+          <path d="M18 51l25-7V16m0 28 22 16" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <g fill="currentColor"><circle cx="18" cy="51" r="2.4"/><circle cx="43" cy="16" r="2.4"/><text x="4" y="56">Y</text><text x="39" y="10">Z</text></g>
+          <g fill="var(--hot)"><path d="M43 44l22 16" stroke="var(--hot)" stroke-width="1.5"/><circle cx="65" cy="60" r="2.8"/><text x="72" y="69" fill="var(--accent)">X</text></g>
+          <circle cx="43" cy="44" r="4" stroke="currentColor" stroke-width="1.5" fill="var(--paper)"/>
+        </svg>
+      </div>
+    </div>
+  </div>
+  <div class="wrap facts" role="list">
+    <div class="fact" role="listitem"><strong>19,979<small>h</small></strong><h3>Head-mounted stereo video</h3><p>Recorded in real homes in one apartment building, Oct 17 – Dec 12.</p></div>
+    <div class="fact" role="listitem"><strong>1,000<small>h</small></strong><h3>Selected for release</h3><p>Everyday household activities, capped at 150 h per task.</p></div>
+    <div class="fact" role="listitem"><strong>8</strong><h3>Rebuilt homes</h3><p>Metric, simulation-ready 3D rooms.</p></div>
+    <div class="fact" role="listitem"><strong>21<small>× 2</small></strong><h3>Measured joints per hand</h3><p>Both hands and the head pose in each room’s coordinate frame.</p></div>
+  </div>
+  <section id="replay" class="wrap chapter">
+    <div class="section-head">
+      <div><div class="kicker">Motion replay</div><h2>One moment, three views</h2></div>
+      <p>Watch a person chop in their kitchen. The same motion plays in the rebuilt room, first with measured hands, then with a dexterous robot hand.</p>
+    </div>
+    <figure>
+      <div class="film-strip">
+        <video id="sync" muted playsinline loop preload="metadata" poster="media/replay.jpg" src="media/replay.mp4" aria-label="Synchronized head-camera, reconstructed and third-person views of chopping"></video>
+        <div class="strip-labels" aria-hidden="true">
+          <span><b>01</b> Head camera</span><span><b>02</b> Rebuilt kitchen</span><span><b>03</b> Third person</span>
+        </div>
+      </div>
+      <figcaption class="transport">
+        <button class="circle" id="toggle" aria-label="Play motion replay"><svg class="icon play" viewBox="0 0 24 24" aria-hidden="true"><path stroke="none" fill="currentColor" d="M5 3.83c0-1.5 1.6-2.4 2.9-1.6L21 10.5a1.8 1.8 0 0 1 0 3.1L7.9 21.8A1.9 1.9 0 0 1 5 20.15Z"/></svg><svg class="icon pause" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="5" stroke-linecap="butt" d="M7.5 3v18m9-18v18"/></svg></button>
+        <p>Only the head and hands are measured. The humanoid’s body pose is estimated.</p>
+      </figcaption>
+    </figure>
+  </section>
+  <section id="dataset" class="chapter band">
+    <div class="wrap">
+      <div class="section-head">
+        <div><div class="kicker">Dataset composition</div><h2>Inside the 1,000 hours</h2></div>
+        <p>The release draws from recordings in six flats. A 150-hour cap per task keeps any one chore from dominating.</p>
+      </div>
+      <div class="mix">
+        <figure class="wheel">
+          <div class="chart">
+            <svg id="donut" viewBox="-250 -250 500 500" aria-label="Share of selected hours by task group and sub-task" role="img"><g data-idx="0" aria-label="Sweeping · 150 h"><path fill="#ff692f" class="parent" d="M0.0000 -207.0000A207 207 0 0 1 166.5859 -122.8744L92.5477 -68.2636A115 115 0 0 0 0.0000 -115.0000Z"/>
+<path fill="#ff9065" data-sub="0" aria-label="Sweeping · 150 h" class="slice" d="M0.0000 -243.0000A243 243 0 0 1 195.5574 -144.2439L169.0002 -124.6552A210 210 0 0 0 0.0000 -210.0000Z"/>
+<text x="72.1247" y="-142.8217">15%</text>
+</g>
+<g data-idx="1" aria-label="Mopping · 150 h"><path fill="#ffb830" class="parent" d="M166.5859 -122.8744A207 207 0 0 1 197.7696 61.1244L109.8720 33.9580A115 115 0 0 0 92.5477 -68.2636Z"/>
+<path fill="#ffca66" data-sub="0" aria-label="Mopping · 140.3 h" class="slice" d="M195.5574 -144.2439A243 243 0 0 1 236.0770 57.5906L204.0171 49.7696A210 210 0 0 0 169.0002 -124.6552Z"/>
+<path fill="#ffdb95" data-sub="1" aria-label="Assembling and rinsing the mop · 7.4 h" class="slice" d="M236.0770 57.5906A243 243 0 0 1 233.1694 68.4181L201.5044 59.1267A210 210 0 0 0 204.0171 49.7696Z"/>
+<path fill="#ffebc5" data-sub="2" aria-label="Walking with the mop · 2.3 h" class="slice" d="M233.1694 68.4181A243 243 0 0 1 232.1643 71.7548L200.6358 62.0103A210 210 0 0 0 201.5044 59.1267Z"/>
+<text x="157.7505" y="-26.7351">15%</text>
+</g>
+<g data-idx="2" aria-label="Wiping · 150 h"><path fill="#a5ce4b" class="parent" d="M197.7696 61.1244A207 207 0 0 1 68.2046 195.4409L37.8914 108.5783A115 115 0 0 0 109.8720 33.9580Z"/>
+<path fill="#bcdb7a" data-sub="0" aria-label="Tables and counters · 42.8 h" class="slice" d="M232.1643 71.7548A243 243 0 0 1 205.0006 130.4752L177.1610 112.7563A210 210 0 0 0 200.6358 62.0103Z"/>
+<path fill="#c7e08e" data-sub="1" aria-label="Doors, windows, rails, mirrors · 32.9 h" class="slice" d="M205.0006 130.4752A243 243 0 0 1 174.1011 169.5222L150.4578 146.5007A210 210 0 0 0 177.1610 112.7563Z"/>
+<path fill="#d1e6a3" data-sub="2" aria-label="Other wiping · 30.7 h" class="slice" d="M174.1011 169.5222A243 243 0 0 1 138.6436 199.5669L119.8155 172.4652A210 210 0 0 0 150.4578 146.5007Z"/>
+<path fill="#dbecb8" data-sub="3" aria-label="Furniture and cabinets · 25.2 h" class="slice" d="M138.6436 199.5669A243 243 0 0 1 105.6844 218.8146L91.3322 189.0990A210 210 0 0 0 119.8155 172.4652Z"/>
+<path fill="#e6f1cd" data-sub="4" aria-label="Luggage, cups, dishes · 18.3 h" class="slice" d="M105.6844 218.8146A243 243 0 0 1 80.0662 229.4306L69.1931 198.2733A210 210 0 0 0 91.3322 189.0990Z"/>
+<text x="115.1556" y="111.0819">15%</text>
+</g>
+<g data-idx="3" aria-label="Other household tasks · 136.4 h"><path fill="#34c5ad" class="parent" d="M68.2046 195.4409A207 207 0 0 1 -101.9031 180.1798L-56.6128 100.0999A115 115 0 0 0 37.8914 108.5783Z"/>
+<path fill="#69d4c2" data-sub="0" aria-label="Miscellaneous · 70.9 h" class="slice" d="M80.0662 229.4306A243 243 0 0 1 -25.7846 241.6281L-22.2830 208.8144A210 210 0 0 0 69.1931 198.2733Z"/>
+<path fill="#80dbcc" data-sub="1" aria-label="Puzzles and toys · 20 h" class="slice" d="M-25.7846 241.6281A243 243 0 0 1 -55.6382 236.5447L-48.0824 204.4213A210 210 0 0 0 -22.2830 208.8144Z"/>
+<path fill="#97e1d5" data-sub="2" aria-label="Cooking and eating · 18.3 h" class="slice" d="M-55.6382 236.5447A243 243 0 0 1 -82.2085 228.6717L-71.0444 197.6175A210 210 0 0 0 -48.0824 204.4213Z"/>
+<path fill="#afe8df" data-sub="3" aria-label="Washing and wringing cloths · 14.9 h" class="slice" d="M-82.2085 228.6717A243 243 0 0 1 -103.0680 220.0591L-89.0711 190.1745A210 210 0 0 0 -71.0444 197.6175Z"/>
+<path fill="#c6efe8" data-sub="4" aria-label="Walking with cleaning tools · 12.3 h" class="slice" d="M-103.0680 220.0591A243 243 0 0 1 -119.6254 211.5154L-103.3800 182.7911A210 210 0 0 0 -89.0711 190.1745Z"/>
+<text x="-14.2969" y="159.3600">14%</text>
+</g>
+<g data-idx="4" aria-label="Folding clothes · 100.9 h"><path fill="#5fa4f7" class="parent" d="M-101.9031 180.1798A207 207 0 0 1 -188.4179 85.7187L-104.6766 47.6215A115 115 0 0 0 -56.6128 100.0999Z"/>
+<path fill="#89bcf9" data-sub="0" aria-label="Clothes · 68.1 h" class="slice" d="M-119.6254 211.5154A243 243 0 0 1 -196.2008 143.3675L-169.5563 123.8978A210 210 0 0 0 -103.3800 182.7911Z"/>
+<path fill="#add1fb" data-sub="1" aria-label="Socks · 21.1 h" class="slice" d="M-196.2008 143.3675A243 243 0 0 1 -213.3279 116.3625L-184.3574 100.5602A210 210 0 0 0 -169.5563 123.8978Z"/>
+<path fill="#d2e6fd" data-sub="2" aria-label="Towels · 11.6 h" class="slice" d="M-213.3279 116.3625A243 243 0 0 1 -221.1863 100.6262L-191.1486 86.9610A210 210 0 0 0 -184.3574 100.5602Z"/>
+<text x="-117.9910" y="108.0653">10%</text>
+</g>
+<g data-idx="5" aria-label="Peeling · 83.2 h"><path fill="#a890f6" class="parent" d="M-188.4179 85.7187A207 207 0 0 1 -206.1281 -18.9786L-114.5156 -10.5437A115 115 0 0 0 -104.6766 47.6215Z"/>
+<path fill="#bfadf8" data-sub="0" aria-label="Seeds and nuts · 56.9 h" class="slice" d="M-221.1863 100.6262A243 243 0 0 1 -242.3674 17.5226L-209.4533 15.1430A210 210 0 0 0 -191.1486 86.9610Z"/>
+<path fill="#d3c6fa" data-sub="1" aria-label="Fruit · 21.5 h" class="slice" d="M-242.3674 17.5226A243 243 0 0 1 -242.5348 -15.0282L-209.5980 -12.9874A210 210 0 0 0 -209.4533 15.1430Z"/>
+<path fill="#e7e0fc" data-sub="2" aria-label="Garlic, vegetables · 4.8 h" class="slice" d="M-242.5348 -15.0282A243 243 0 0 1 -241.9765 -22.2792L-209.1155 -19.2536A210 210 0 0 0 -209.5980 -12.9874Z"/>
+<text x="-157.7589" y="26.6860">8%</text>
+</g>
+<g data-idx="6" aria-label="Chopping · 27 h"><path fill="#f180bc" class="parent" d="M-206.1281 -18.9786A207 207 0 0 1 -200.0341 -53.2482L-111.1300 -29.5823A115 115 0 0 0 -114.5156 -10.5437Z"/>
+<path fill="#f5a1cd" data-sub="0" aria-label="Vegetables · 19.3 h" class="slice" d="M-241.9765 -22.2792A243 243 0 0 1 -237.5520 -51.1670L-205.2918 -44.2184A210 210 0 0 0 -209.1155 -19.2536Z"/>
+<path fill="#f8bedd" data-sub="1" aria-label="Other food · 5.9 h" class="slice" d="M-237.5520 -51.1670A243 243 0 0 1 -235.5094 -59.8694L-203.5266 -51.7390A210 210 0 0 0 -205.2918 -44.2184Z"/>
+<path fill="#fbdbec" data-sub="2" aria-label="Fruit · 1.8 h" class="slice" d="M-235.5094 -59.8694A243 243 0 0 1 -234.8226 -62.5088L-202.9331 -54.0199A210 210 0 0 0 -203.5266 -51.7390Z"/>
+</g>
+<g data-idx="7" aria-label="Smaller tasks · 210.2 h"><path fill="#91a2b4" class="parent" d="M-200.0341 -53.2482A207 207 0 0 1 -0.0000 -207.0000L-0.0000 -115.0000A115 115 0 0 0 -111.1300 -29.5823Z"/>
+<path fill="#aebac8" data-sub="0" aria-label="Hand-washing clothes · 51.7 h" class="slice" d="M-234.8226 -62.5088A243 243 0 0 1 -202.9240 -133.6818L-175.3664 -115.5275A210 210 0 0 0 -202.9331 -54.0199Z"/>
+<path fill="#b5c0cc" data-sub="1" aria-label="Folding paper and tissues · 39.3 h" class="slice" d="M-202.9240 -133.6818A243 243 0 0 1 -164.4312 -178.9172L-142.1011 -154.6198A210 210 0 0 0 -175.3664 -115.5275Z"/>
+<path fill="#bcc6d1" data-sub="2" aria-label="Tidying up · 31 h" class="slice" d="M-164.4312 -178.9172A243 243 0 0 1 -127.0011 -207.1708L-109.7540 -179.0365A210 210 0 0 0 -142.1011 -154.6198Z"/>
+<path fill="#c3cdd6" data-sub="3" aria-label="Making the bed · 30.5 h" class="slice" d="M-127.0011 -207.1708A243 243 0 0 1 -85.5502 -227.4426L-73.9323 -196.5554A210 210 0 0 0 -109.7540 -179.0365Z"/>
+<path fill="#cbd3db" data-sub="4" aria-label="Shoe care and laces · 29.9 h" class="slice" d="M-85.5502 -227.4426A243 243 0 0 1 -41.9105 -239.3585L-36.2189 -206.8531A210 210 0 0 0 -73.9323 -196.5554Z"/>
+<path fill="#d2d9e0" data-sub="5" aria-label="Hanging laundry · 14.2 h" class="slice" d="M-41.9105 -239.3585A243 243 0 0 1 -20.5813 -242.1268L-17.7863 -209.2454A210 210 0 0 0 -36.2189 -206.8531Z"/>
+<path fill="#d9dfe5" data-sub="6" aria-label="Washing dishes · 10.3 h" class="slice" d="M-20.5813 -242.1268A243 243 0 0 1 -4.9996 -242.9486L-4.3207 -209.9555A210 210 0 0 0 -17.7863 -209.2454Z"/>
+<path fill="#e0e5ea" data-sub="7" aria-label="Sewing · 3.3 h" class="slice" d="M-4.9996 -242.9486A243 243 0 0 1 -0.0000 -243.0000L-0.0000 -210.0000A210 210 0 0 0 -4.3207 -209.9555Z"/>
+<text x="-97.5057" y="-126.8568">21%</text>
+</g></svg>
+            <div class="readout" aria-live="polite" aria-atomic="true"><span id="groupTitle"></span><strong id="hours">1,000 h</strong><span id="detail">Selected video</span></div>
+          </div>
+          <figcaption class="key">
+            <span><i></i>Task groups</span><span><i></i>Sub-tasks</span>
+          </figcaption>
+        </figure>
+        <div class="legend" id="legend"><button class="row" data-idx="0" style="--color:#ff692f" aria-pressed="false"><span class="row-title"><i></i><b>Sweeping</b><strong>150 h</strong></span><span class="chips">
+<span data-sub="0" class="chip" style="--tint:#ff9065"><i></i>Sweeping <span>150 h</span></span>
+</span></button>
+<button class="row" data-idx="1" style="--color:#ffb830" aria-pressed="false"><span class="row-title"><i></i><b>Mopping</b><strong>150 h</strong></span><span class="chips">
+<span data-sub="0" class="chip" style="--tint:#ffca66"><i></i>Mopping <span>140.3 h</span></span>
+<span data-sub="1" class="chip" style="--tint:#ffdb95"><i></i>Assembling and rinsing the mop <span>7.4 h</span></span>
+<span data-sub="2" class="chip" style="--tint:#ffebc5"><i></i>Walking with the mop <span>2.3 h</span></span>
+</span></button>
+<button class="row" data-idx="2" style="--color:#a5ce4b" aria-pressed="false"><span class="row-title"><i></i><b>Wiping</b><strong>150 h</strong></span><span class="chips">
+<span data-sub="0" class="chip" style="--tint:#bcdb7a"><i></i>Tables and counters <span>42.8 h</span></span>
+<span data-sub="1" class="chip" style="--tint:#c7e08e"><i></i>Doors, windows, rails, mirrors <span>32.9 h</span></span>
+<span data-sub="2" class="chip" style="--tint:#d1e6a3"><i></i>Other wiping <span>30.7 h</span></span>
+<span data-sub="3" class="chip" style="--tint:#dbecb8"><i></i>Furniture and cabinets <span>25.2 h</span></span>
+<span data-sub="4" class="chip" style="--tint:#e6f1cd"><i></i>Luggage, cups, dishes <span>18.3 h</span></span>
+</span></button>
+<button class="row" data-idx="3" style="--color:#34c5ad" aria-pressed="false"><span class="row-title"><i></i><b>Other household tasks</b><strong>136.4 h</strong></span><span class="chips">
+<span data-sub="0" class="chip" style="--tint:#69d4c2"><i></i>Miscellaneous <span>70.9 h</span></span>
+<span data-sub="1" class="chip" style="--tint:#80dbcc"><i></i>Puzzles and toys <span>20 h</span></span>
+<span data-sub="2" class="chip" style="--tint:#97e1d5"><i></i>Cooking and eating <span>18.3 h</span></span>
+<span data-sub="3" class="chip" style="--tint:#afe8df"><i></i>Washing and wringing cloths <span>14.9 h</span></span>
+<span data-sub="4" class="chip" style="--tint:#c6efe8"><i></i>Walking with cleaning tools <span>12.3 h</span></span>
+</span></button>
+<button class="row" data-idx="4" style="--color:#5fa4f7" aria-pressed="false"><span class="row-title"><i></i><b>Folding clothes</b><strong>100.9 h</strong></span><span class="chips">
+<span data-sub="0" class="chip" style="--tint:#89bcf9"><i></i>Clothes <span>68.1 h</span></span>
+<span data-sub="1" class="chip" style="--tint:#add1fb"><i></i>Socks <span>21.1 h</span></span>
+<span data-sub="2" class="chip" style="--tint:#d2e6fd"><i></i>Towels <span>11.6 h</span></span>
+</span></button>
+<button class="row" data-idx="5" style="--color:#a890f6" aria-pressed="false"><span class="row-title"><i></i><b>Peeling</b><strong>83.2 h</strong></span><span class="chips">
+<span data-sub="0" class="chip" style="--tint:#bfadf8"><i></i>Seeds and nuts <span>56.9 h</span></span>
+<span data-sub="1" class="chip" style="--tint:#d3c6fa"><i></i>Fruit <span>21.5 h</span></span>
+<span data-sub="2" class="chip" style="--tint:#e7e0fc"><i></i>Garlic, vegetables <span>4.8 h</span></span>
+</span></button>
+<button class="row" data-idx="6" style="--color:#f180bc" aria-pressed="false"><span class="row-title"><i></i><b>Chopping</b><strong>27 h</strong></span><span class="chips">
+<span data-sub="0" class="chip" style="--tint:#f5a1cd"><i></i>Vegetables <span>19.3 h</span></span>
+<span data-sub="1" class="chip" style="--tint:#f8bedd"><i></i>Other food <span>5.9 h</span></span>
+<span data-sub="2" class="chip" style="--tint:#fbdbec"><i></i>Fruit <span>1.8 h</span></span>
+</span></button>
+<button class="row" data-idx="7" style="--color:#91a2b4" aria-pressed="false"><span class="row-title"><i></i><b>Smaller tasks</b><strong>210.2 h</strong></span><span class="chips">
+<span data-sub="0" class="chip" style="--tint:#aebac8"><i></i>Hand-washing clothes <span>51.7 h</span></span>
+<span data-sub="1" class="chip" style="--tint:#b5c0cc"><i></i>Folding paper and tissues <span>39.3 h</span></span>
+<span data-sub="2" class="chip" style="--tint:#bcc6d1"><i></i>Tidying up <span>31 h</span></span>
+<span data-sub="3" class="chip" style="--tint:#c3cdd6"><i></i>Making the bed <span>30.5 h</span></span>
+<span data-sub="4" class="chip" style="--tint:#cbd3db"><i></i>Shoe care and laces <span>29.9 h</span></span>
+<span data-sub="5" class="chip" style="--tint:#d2d9e0"><i></i>Hanging laundry <span>14.2 h</span></span>
+<span data-sub="6" class="chip" style="--tint:#d9dfe5"><i></i>Washing dishes <span>10.3 h</span></span>
+<span data-sub="7" class="chip" style="--tint:#e0e5ea"><i></i>Sewing <span>3.3 h</span></span>
+</span></button></div>
+      </div>
     </div>
   </section>
-  <nav id="modes" class="fp" aria-label="视角">
-    <button data-m="free">自由视角</button><button data-m="follow">跟随</button><button data-m="fp">第一人称</button><button data-m="walk">漫游</button>
-  </nav>
-  <div id="tools" class="fp">
-    <canvas id="gizmo" width="84" height="84" title="坐标轴：x 红、y 绿、z 蓝（朝上）"></canvas>
-    <button id="tTop" title="俯视全屋">俯视</button><button id="tObl" title="斜视全屋">斜视</button>
-    <button id="tIn" title="放大">＋</button><button id="tOut" title="缩小">－</button>
-    <hr><button id="tLang" title="中文 / English">中 / EN</button><button id="tTheme" title="浅色 / 深色">深色</button><button id="tView" aria-expanded="false">显示</button><button id="tAbout" aria-expanded="false">关于</button>
-    <button id="focus" title="隐藏界面 (H)" aria-label="隐藏界面 (H)"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></svg></button><div id="viewPop" class="fp pop" hidden>
-      <h3>显示</h3>
-      <label><input type="checkbox" id="oPath" checked><span>头部轨迹</span></label><label><input type="checkbox" id="oWrist" checked><span>手腕轨迹</span></label>
-      <label><input type="checkbox" id="oHands" checked>双手（21 个关节）</label>
-      <div class="mini" role="radiogroup" aria-label="手" style="margin:4px 0 2px"><button class="btn" id="hmHuman" aria-pressed="true">人手</button><button class="btn" id="hmRobot" aria-pressed="false">灵巧手</button></div>
-      <p style="margin:0 0 4px">灵巧手：Shadow Hand 的回放，只在有回放的片段里（切菜、开玄关柜门）。</p>
-      <label><input type="checkbox" id="oHead" checked>头戴相机</label>
-      <label><input type="checkbox" id="oWalls" checked>墙自动隐藏（自由视角：靠近你的一半切到 1.1 m）</label>
-      <label><input type="checkbox" id="oPins" checked>房间名</label>
-      <label><input type="checkbox" id="oPip" checked>视频小窗（有打码视频的片段）</label>
-      <p>阴影：房间的光照和阴影已经烘焙进贴图。</p>
+  <section class="wrap chapter" id="real">
+    <div class="section-head">
+      <div><div class="kicker">How close is it</div><h2>Photo or rebuild?</h2></div>
+      <p>Each pair is one frame from the head-mounted camera and the released room rendered from exactly the same camera position. Walls, furniture, bedding and fittings line up; loose clutter is deliberately removed for the release. Drag to compare.</p>
     </div>
-    <div id="aboutPop" class="fp pop" hidden></div>
+    <div class="pgrid">
+        <figure>
+          <div class="pcmp">
+            <img src="media/pair-1-rebuilt.jpg" alt="Bedroom, at night: rebuilt room, same camera">
+            <img class="pcmp-top" src="media/pair-1-photo.jpg" alt="Bedroom, at night: photo from the head-mounted camera">
+            <span class="tag left">Photo</span><span class="tag right">Rebuilt</span>
+            <div class="divider"><span><svg class="icon drag" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5m8-10 5 5-5 5"/></svg></span></div>
+            <input type="range" min="0" max="100" value="50" aria-label="Bedroom, at night: drag between photo and rebuilt room">
+          </div>
+          <figcaption>Bedroom, at night</figcaption>
+        </figure>
+        <figure>
+          <div class="pcmp">
+            <img src="media/pair-2-rebuilt.jpg" alt="En-suite bathroom: rebuilt room, same camera">
+            <img class="pcmp-top" src="media/pair-2-photo.jpg" alt="En-suite bathroom: photo from the head-mounted camera">
+            <span class="tag left">Photo</span><span class="tag right">Rebuilt</span>
+            <div class="divider"><span><svg class="icon drag" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5m8-10 5 5-5 5"/></svg></span></div>
+            <input type="range" min="0" max="100" value="50" aria-label="En-suite bathroom: drag between photo and rebuilt room">
+          </div>
+          <figcaption>En-suite bathroom</figcaption>
+        </figure>
+        <figure>
+          <div class="pcmp">
+            <img src="media/pair-3-rebuilt.jpg" alt="Second bedroom: rebuilt room, same camera">
+            <img class="pcmp-top" src="media/pair-3-photo.jpg" alt="Second bedroom: photo from the head-mounted camera">
+            <span class="tag left">Photo</span><span class="tag right">Rebuilt</span>
+            <div class="divider"><span><svg class="icon drag" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5m8-10 5 5-5 5"/></svg></span></div>
+            <input type="range" min="0" max="100" value="50" aria-label="Second bedroom: drag between photo and rebuilt room">
+          </div>
+          <figcaption>Second bedroom</figcaption>
+        </figure>
+        <figure>
+          <div class="pcmp">
+            <img src="media/pair-4-rebuilt.jpg" alt="Dining area, daytime: rebuilt room, same camera">
+            <img class="pcmp-top" src="media/pair-4-photo.jpg" alt="Dining area, daytime: photo from the head-mounted camera">
+            <span class="tag left">Photo</span><span class="tag right">Rebuilt</span>
+            <div class="divider"><span><svg class="icon drag" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5m8-10 5 5-5 5"/></svg></span></div>
+            <input type="range" min="0" max="100" value="50" aria-label="Dining area, daytime: drag between photo and rebuilt room">
+          </div>
+          <figcaption>Dining area, daytime</figcaption>
+        </figure>
+    </div>
+    <div class="walk">
+      <div><svg class="icon camera" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="4"/><circle cx="8" cy="12" r="2.5"/><circle cx="16" cy="12" r="2.5"/></svg><h3>Replay 7 recorded chores</h3><p>Watch chopping, opening a cabinet, mopping, sweeping, wiping, peeling and washing dishes.</p></div>
+      <div><svg class="icon hand" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 13V6a1.5 1.5 0 0 1 3 0v5-8a1.5 1.5 0 0 1 3 0v8-7a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-12 5l-5-7q-.6-2.8 2.5-2l2.5 3Z"/></svg><h3>Follow the hands</h3><p>The head-camera frustum shows the real, face-blurred video in sync with the measured hands. Switch to a dexterous hand to see the cabinet door replay in physics.</p></div>
+      <div><svg class="icon door" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V3h14v18M5 3l10 3v15m-3-8v1"/></svg><h3>Open 61 moving parts</h3><p>Click any door, cabinet door or drawer to open it in the rebuilt flat.</p></div>
+    </div>
+    <div class="cta">
+      <a class="button primary" href="viewer/"><svg class="icon cube" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 2.8 7v10l9.2 5 9.2-5V7L12 2ZM3 7l9 5 9-5m-9 5v10"/></svg> Open the interactive flat <svg class="icon ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+      <p>This public viewer is a real-time browser preview. The release itself is the full-resolution USD and MuJoCo scene, rendered in the pairs above.</p>
+    </div>
+  </section>
+  <section class="wrap chapter" id="scenes" hidden>
+    <div class="section-head">
+      <div><div class="kicker">Released scene</div><h2>Walk the sample flat</h2></div>
+      <p>These renders use the exact geometry, materials and articulation in the USD and MuJoCo packages. Loose clutter is removed. Fixtures, furniture and task tools stay.</p>
+    </div>
+    <div class="gallery">
+      <button id="openRoom" class="image-view" aria-label="Enlarge selected room">
+        <img id="room" src="media/living.jpg" alt="Living and dining room">
+        <span class="expand-control"><svg class="icon expand" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7M3 10V3h7m11 11v7h-7M3 14v7h7"/></svg></span>
+      </button>
+      <div class="room-list" role="group" aria-label="Choose a scene">
+        <button aria-pressed="true" class="scene" aria-label="Living and dining room" data-name="Living and dining room"><img src="media/living.jpg" alt=""><span>Living and dining room</span></button>
+        <button aria-pressed="false" class="scene" aria-label="Kitchen" data-name="Kitchen"><img src="media/kitchen.jpg" alt=""><span>Kitchen<small>Knife and board from the chopping recording</small></span></button>
+        <button aria-pressed="false" class="scene" aria-label="Bedroom" data-name="Bedroom"><img src="media/bedroom.jpg" alt=""><span>Bedroom<small>Wardrobe doors open</small></span></button>
+        <button aria-pressed="false" class="scene" aria-label="Entrance cabinet" data-name="Entrance cabinet"><img src="media/cabinet.jpg" alt=""><span>Entrance cabinet<small>15 measured shelves</small></span></button>
+      </div>
+      <p id="smallCaption" aria-live="polite"></p>
+    </div>
+  </section>
+  <!-- data-public-flats: "0" hides the six other flat thumbnails (B–G), "1" shows them. -->
+  <section class="chapter band" id="homes" data-public-flats="1">
+    <div class="wrap">
+      <div class="home-display">
+        <div class="home-info">
+          <div class="kicker">Home atlas</div>
+          <h2>Eight homes, <br>eight layouts</h2>
+          <p>Each rebuilt home starts with a walk-through scan at metric scale. Each flat’s recordings are aligned to its own 3D coordinate frame.</p>
+          <p class="note"><a href="viewer/">Open the 3D viewer</a> to walk the sample flat and replay its seven recordings. Textures in the browser preview are compressed.</p>
+        </div>
+        <figure>
+          <button id="openFlat" class="image-view" aria-label="Enlarge selected flat">
+            <img id="flat" src="media/flat-sample.jpg" alt="Sample flat">
+            <span class="expand-control"><svg class="icon expand" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7M3 10V3h7m11 11v7h-7M3 14v7h7"/></svg></span>
+          </button>
+          <figcaption id="flatCaption" aria-live="polite">Sample flat · 61 opening parts · 7 recordings</figcaption>
+        </figure>
+      </div>
+      <div class="flat-list other-flats" role="group" aria-label="Choose a home"><button class="flat-choice" aria-pressed="true"><img src="media/flat-sample.jpg" alt=""><span>Sample flat</span></button>
+<button class="flat-choice" aria-pressed="false"><img src="media/flat-b.jpg" alt=""><span>Flat B</span></button>
+<button class="flat-choice" aria-pressed="false"><img src="media/flat-c.jpg" alt=""><span>Flat C</span></button>
+<button class="flat-choice" aria-pressed="false"><img src="media/flat-d.jpg" alt=""><span>Flat D</span></button>
+<button class="flat-choice" aria-pressed="false"><img src="media/flat-e.jpg" alt=""><span>Flat E</span></button>
+<button class="flat-choice" aria-pressed="false"><img src="media/flat-f.jpg" alt=""><span>Flat F</span></button>
+<button class="flat-choice" aria-pressed="false"><img src="media/flat-g.jpg" alt=""><span>Flat G</span></button></div>
+      <p class="flats-note">Six more homes are rebuilt the same way.</p>
+    </div>
+  </section>
+  <section class="wrap chapter" id="simulation">
+    <div class="section-head">
+      <div><div class="kicker">Simulation</div><h2>One scene, two engines</h2></div>
+      <p>USD for Isaac Sim and Isaac Lab. MJCF for MuJoCo. Both formats share the same geometry, joints and physics.</p>
+    </div>
+    <div class="engines">
+      <figure>
+        <div class="compare">
+          <img src="media/mujoco.webp" alt="Kitchen in MuJoCo with baked lighting">
+          <img class="base-render" src="media/offline.webp" alt="Offline render of the same kitchen">
+          <span class="tag left">Offline render</span><span class="tag right">MuJoCo</span>
+          <div class="divider"><span><svg class="icon drag" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5m8-10 5 5-5 5"/></svg></span></div>
+          <input type="range" min="0" max="100" value="50" aria-label="Reveal offline render on the left or MuJoCo on the right">
+        </div>
+        <figcaption>Drag to compare the offline render with MuJoCo using baked lighting.</figcaption>
+      </figure>
+      <div class="checks">
+        <div class="micro">Sample flat &nbsp;/&nbsp; Both engines</div>
+        <div><strong>61<span>/61</span></strong><p>Doors, cabinet doors and drawers open and close.</p></div>
+        <div><strong>61<span>/61</span></strong><p>Moving parts pulled open from the handle in physics.</p></div>
+        <div><strong>0</strong><p>Interpenetrations over 4 mm after settling.</p></div>
+      </div>
+    </div>
+    <div id="tools" class="tools">
+      <div class="tool-info">
+        <div class="kicker">Object models</div>
+        <h2>38 task tools</h2>
+        <p>Across six flats, people used brooms, dustpans, mops, buckets, basins, knives, boards, hangers and brushes.</p>
+        <p>Each tool was rebuilt from video as a rigid body with separate parts, mass, centre of mass and colliders. All pass drop, rest and slip checks.</p>
+      </div>
+      <div class="tool-show">
+        <div class="tool-strip" role="group" aria-label="Choose a tool"><button data-w="771" data-spans="0,180,216,390,602,771" data-file="media/broom.webp" aria-pressed="true">Broom</button>
+<button data-w="913" data-spans="0,201,449,578,787,913" data-file="media/dustpan.webp" aria-pressed="false">Dustpan</button>
+<button data-w="958" data-spans="0,201,409,581,791,958" data-file="media/mop.webp" aria-pressed="false">Mop</button>
+<button data-w="1174" data-spans="1,163,573,776,974,1174" data-file="media/board.webp" aria-pressed="false">Board</button>
+<button data-w="993" data-spans="205,406,414,601,810,993" data-file="media/hanger.webp" aria-pressed="false">Hanger</button>
+<button data-w="1056" data-spans="1,150,531,690,897,1056" data-file="media/brush.webp" aria-pressed="false">Brush</button></div>
+        <div class="specimens">
+          <figure><div></div><figcaption>Recorded</figcaption></figure>
+          <figure><div class="m3d"></div><figcaption>3D model · drag to rotate</figcaption></figure>
+          <figure><div></div><figcaption>Physics parts</figcaption></figure>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="chapter band" id="uses">
+    <div class="wrap">
+      <div class="section-head">
+        <div><div class="kicker">Use cases</div><h2>Four ways to use it</h2></div>
+        <p>What makes HomeEgo-1K unique is the pairing of many days of measured human activity with a simulation-ready copy of the very same home.</p>
+      </div>
+      <div class="cases"><article><div class="case-title"><div class="micro"><span>01</span> / Memory</div><svg class="drawing" viewBox="0 -1 72 48" aria-hidden="true" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><path d="M8 33 35 21l27 12-27 12Z M8 23l27-12 27 12-27 12Z" class="plane"/><path d="M8 13 35 1l27 12-27 12Z" class="orange"/><path d="M8 13v20m54-20v20M35 25v20" stroke-dasharray="2 3"/><ellipse cx="35" cy="13" rx="5" ry="2.7" class="ink"/></svg></div><h3>Long-horizon home memory benchmark</h3><p>Each home is recorded over 6–23 days. Ask what only cross-day memory can answer, such as where something was left days ago, and check the answer against the 3D room. Pilot: about 200 questions on the sample flat.</p></article>
+<article><div class="case-title"><div class="micro"><span>02</span> / Robot learning</div><svg class="drawing" viewBox="0 -1 72 48" aria-hidden="true" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><path d="M3 42h39M10 42l2-8h18l2 8M13 34 6 16Q3 6 14 5l24 4q8 2 5 9T35 21L17 16l8 18" class="plane"/><path d="M22 33 11 11l26 4 12 11" class="arm"/><circle cx="11" cy="11" r="4"/><circle cx="37" cy="15" r="4"/><circle cx="22" cy="33" r="3"/><path class="orange" d="m46 23 6-6 10 2 2 5m-18-1-5 5 2 9 5 2"/><path d="m51 34 6-3 6 3v6l-6 3-6-3Z M51 34l6 3 6-3m-6 3v6"/></svg></div><h3>Human demonstrations to dexterous hands</h3><p>Retarget the recorded hands onto robot hands in the same rebuilt room. Seven real cabinet openings replayed in physics reach 88–98 % of the human's door angle. A ready 76-task door and drawer environment gives the RL baseline.</p></article>
+<article><div class="case-title"><div class="micro"><span>03</span> / Manipulation</div><svg class="drawing" viewBox="0 -1 72 48" aria-hidden="true" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><path d="M3 28 35 12l32 16-32 16Z M13 23l32 16M25 17l32 16M13 33l32-16M25 39l32-16"/><path d="m31 15 9-4.5 9 4.5v10l-9 4.5-9-4.5Z M31 15l9 4.5 9-4.5m-9 4.5v10" class="plane"/><path d="M12 12l9-4.5 9 4.5v14l-9 4.5-9-4.5Z M12 12l9 4.5 9-4.5m-9 4.5v14" class="orange"/><path d="m47 18 9-4.5 9 4.5v10l-9 4.5-9-4.5Z M47 18l9 4.5 9-4.5m-9 4.5v10" stroke-dasharray="2.4 2.4" class="plane"/></svg></div><h3>New layouts from real rooms</h3><p>Place our rebuilt task tools and a 3,285-object open (CC BY 4.0) library onto the real counters, tables and shelves to generate many layouts per home. Train on some, test on others; recorded layouts stay as the real reference.</p></article>
+<article><div class="case-title"><div class="micro"><span>04</span> / Generalisation</div><svg class="drawing" viewBox="0 -1 72 48" aria-hidden="true" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><path d="M2 23 12 10l10 13v16H2ZM12 10l9-4 10 13v16l-9 4M22 23l9-4" class="plane"/><path d="M7 39V27h7v12" class="orange"/><path d="M39 24 50 11l11 13v15H39ZM50 11l8-4 11 13v15l-8 4M61 24l8-4" class="plane"/><path d="M50 39V27h7v12" class="orange"/><path d="M29 5Q37-2 47 5M42 6l5-1-1-4" stroke-dasharray="2 2"/></svg></div><h3>Same task, different homes</h3><p>The same chore recorded in many real kitchens: chopping alone spans 16 homes with over an hour each. Split training and testing by home and measure what transfers to a home a model has never seen.</p></article></div>
+    </div>
+  </section>
+</main>
+<footer id="end">
+  <div class="closing">
+    <div class="wrap"><div class="outro-title">HomeEgo<span>-1K</span></div>
+    <div class="actions"><a class="button primary" href="viewer/">Explore the sample flat <svg class="icon ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a></div></div>
   </div>
-  <div id="bar" class="fp">
-    <button class="ib" id="prev" title="上一段"><svg height="16" width="16" viewBox="0 0 16 16" fill="currentColor"><path d="M2 2h2v12H2zM14 2 5 8l9 6z"/></svg></button>
-    <button class="ib" id="back" title="后退一帧（←）">‹</button>
-    <button class="ib" id="play" title="播放 / 暂停（空格）">▶</button>
-    <button class="ib" id="fwd" title="前进一帧（→）">›</button>
-    <button class="ib" id="next" title="下一段"><svg height="16" width="16" viewBox="0 0 16 16" fill="currentColor"><path d="M12 2h2v12h-2zM2 2l9 6-9 6z"/></svg></button>
-    <span id="segTag"></span>
-    <div id="track" role="slider" aria-label="时间" tabindex="0"><div class="rail"></div><div class="fill" id="fill"></div><div id="mks"></div><div class="knob" id="knob"></div><span id="mkTip" hidden></span></div>
-    <span id="time">00:00.0 / 00:00.0</span>
-    <button class="ib" id="loop" title="循环播放" aria-pressed="true">⟲</button>
-    <select id="speed" aria-label="速度"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+  <div class="wrap footer-info">
+  <div class="bar"><a href="#top" class="brand" aria-label="Memories.ai, back to top">Memories.ai</a><a class="text-link" href="#top">Back to top <svg class="icon up" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V3m8 8-8-8-8 8"/></svg></a></div>
+  <div class="bar"><p>Research preview · December 2026 · Data licence to be announced.<br>Faces in all published video are blurred.</p>
+  <a class="text-link" href="viewer/">Open the 3D viewer <svg class="icon ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a></div>
   </div>
-  <div id="pad" class="fp" hidden aria-label="走动"><button data-k="KeyQ" title="左转（Q）">⟲</button><button data-k="KeyW" title="前进（W）">▲</button><button data-k="KeyE" title="右转（E）">⟳</button><button data-k="KeyA" title="左移（A）">◀</button><button data-k="KeyS" title="后退（S）">▼</button><button data-k="KeyD" title="右移（D）">▶</button></div>
-  <div id="pip" class="fp" hidden><button id="pipX" type="button" aria-label="隐藏视频小窗" title="隐藏视频小窗（“显示”菜单里可再打开）">×</button></div>
-  <div id="status" class="fp" role="status">HomeEgo-1K</div>
-  <div id="prog" class="fp" hidden><i></i></div>
-  <div id="doorRead" class="fp" hidden></div>
-  <div id="hint" class="fp"></div>
-</div>
+</footer>
+<dialog id="film" aria-labelledby="filmTitle">
+  <div class="dialog-bar"><h3 id="filmTitle">HomeEgo-1K <span>/</span> Overview</h3><button class="circle dismiss" aria-label="Close video"><svg class="icon close" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div>
+  <video controls playsinline preload="metadata" poster="media/film.jpg" src="media/overview.mp4" aria-label="30-second HomeEgo-1K overview"></video>
+  <p>Real head-camera video, measured hands in the rebuilt kitchen, then a dexterous hand and humanoid replaying the motion. Only the head and hands are measured. The humanoid’s body pose is estimated.</p>
+</dialog>
+<dialog id="photo" aria-label="Expanded image viewer">
+  <div class="dialog-bar"><span id="photoCount" class="micro"></span><button class="circle dismiss" aria-label="Close image"><svg class="icon close" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div>
+  <img id="full" alt="">
+  <div class="dialog-bar"><p id="caption" aria-live="polite"></p><div class="inline"><button class="circle" id="prev" aria-label="Previous image"><svg class="icon prev" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3m8-8-8 8 8 8"/></svg></button><button class="circle" id="next" aria-label="Next image"><svg class="icon next" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-8-8 8 8-8 8"/></svg></button></div></div>
+</dialog>
 
-<script>window.PUBLIC={"title": "HomeEgo-1K", "sub_zh": "漫游真实公寓的三维重建，回放七段家务记录。这是浏览器里的实时预览；发布的环境是原始分辨率的 USD / MuJoCo 场景。", "sub_en": "Explore a reconstructed apartment and replay seven recorded chores. Real-time browser preview; the released environment is the full-resolution USD / MuJoCo scene.", "foot_zh": "Memories.ai · 研究预览，数据许可待公布 · 2026-12-15 · 灵巧手模型：Shadow Hand（BSD-3, Shadow Robot Company）", "foot_en": "Memories.ai · research preview, data licence to be announced · 2026-12-15 · dexterous hand model: Shadow Hand (BSD-3, Shadow Robot Company)"};</script>
-<script type="importmap">{"imports":{"three":"./lib3/build/three.module.js"}}</script>
-<script>window.THREE_READY=new Promise(r=>window.__threeReady=r);</script>
-<script type="module">
-import * as T from "three";
-import {OrbitControls} from "./lib3/examples/jsm/controls/OrbitControls.js";
-import {GLTFLoader} from "./lib3/examples/jsm/loaders/GLTFLoader.js";
+<script>
+(()=>{
+const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s));
+const root=document.documentElement;
+const system=matchMedia('(prefers-color-scheme:dark)'),motion=matchMedia('(prefers-reduced-motion: reduce)');
+const isDark=()=>root.dataset.theme?root.dataset.theme==='dark':system.matches;
+function reflectTheme(){
+  $('#theme').classList.toggle('is-dark',isDark());
+  $('#theme').setAttribute('aria-label','Switch to '+(isDark()?'light':'dark')+' theme');
+}
+$('#theme').onclick=()=>{root.dataset.theme=isDark()?'light':'dark';reflectTheme()};
+system.addEventListener('change',reflectTheme);
+reflectTheme();
+const menu=$('#menu'), nav=$('#nav');
+function openNav(state){
+  menu.setAttribute('aria-expanded',state);
+  nav.classList.toggle('expanded',state);
+}
+menu.onclick=()=>{
+  const expand=!nav.classList.contains('expanded');
+  openNav(expand);
+  if(expand)nav.querySelector('.current').focus({preventScroll:true});
+};
+document.addEventListener('click',e=>{if(!menu.contains(e.target))openNav(false)});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&nav.classList.contains('expanded')){openNav(false);menu.focus()}
+});
+document.addEventListener('focusin',e=>{if(!e.target.closest('header'))openNav(false)});
+const links=all('.nav-link');
+function locate(){
+  const here=links.filter(link=>$(link.hash).getBoundingClientRect().top<=innerHeight*.33).pop()||links[0];
+  links.forEach(l=>{
+    l.classList.toggle('current',l===here);
+    if(l===here)l.setAttribute('aria-current','location');else l.removeAttribute('aria-current')
+  });
+}
+addEventListener('scroll',locate,{passive:true});
+addEventListener('resize',locate);
+locate();
 
-window.THREE=Object.assign({},T,{OrbitControls,GLTFLoader}); window.__threeReady();
+// Motion is opt-in with reduced motion. Suspend the silent loop when off-screen.
+const film=$('#film'),video=$('#film video'),sync=$('#sync'),toggle=$('#toggle');
+let autoPlay=!motion.matches,visible=false;
+function runReplay(){
+  if(autoPlay && visible && !document.hidden && !$('dialog[open]'))sync.play().catch(()=>{});
+  else sync.pause();
+}
+function showState(){
+  toggle.classList.toggle('playing',!sync.paused);
+  toggle.setAttribute('aria-label',sync.paused?'Play motion replay':'Pause motion replay');
+}
+sync.addEventListener('pause',showState);
+sync.addEventListener('play',showState);
+toggle.onclick=()=>{autoPlay=sync.paused;runReplay()};
+motion.addEventListener('change',()=>{autoPlay=!motion.matches;runReplay()});
+if(window.IntersectionObserver){
+  new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;runReplay()}).observe($('#replay figure'));
+}else{visible=true;runReplay()}
+document.addEventListener('visibilitychange',runReplay);
+for(const btn of all('.watch')){
+  btn.onclick=()=>{
+    film.showModal();runReplay();
+    video.currentTime=0;
+    video.play().catch(()=>{});
+  };
+}
+for(const dialog of all('dialog')){
+  dialog.querySelector('.dismiss').onclick=()=>dialog.close();
+  dialog.addEventListener('click',e=>{
+    const r=dialog.getBoundingClientRect();
+    if(e.target===dialog && (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)) dialog.close()
+  });
+  dialog.addEventListener('close',()=>{if(dialog===film)video.pause();runReplay()});
+}
+
+// Both rings and the legend share a single selection. A tap pins any group.
+const rows=[["Sweeping", 150.0, [["Sweeping", 150.0]]], ["Mopping", 150.0, [["Mopping", 140.3], ["Assembling and rinsing the mop", 7.4], ["Walking with the mop", 2.3]]], ["Wiping", 150.0, [["Tables and counters", 42.8], ["Doors, windows, rails, mirrors", 32.9], ["Other wiping", 30.7], ["Furniture and cabinets", 25.2], ["Luggage, cups, dishes", 18.3]]], ["Other household tasks", 136.4, [["Miscellaneous", 70.9], ["Puzzles and toys", 20.0], ["Cooking and eating", 18.3], ["Washing and wringing cloths", 14.9], ["Walking with cleaning tools", 12.3]]], ["Folding clothes", 100.9, [["Clothes", 68.1], ["Socks", 21.1], ["Towels", 11.6]]], ["Peeling", 83.2, [["Seeds and nuts", 56.9], ["Fruit", 21.5], ["Garlic, vegetables", 4.8]]], ["Chopping", 27.0, [["Vegetables", 19.3], ["Other food", 5.9], ["Fruit", 1.8]]], ["Smaller tasks", 210.2, [["Hand-washing clothes", 51.7], ["Folding paper and tissues", 39.3], ["Tidying up", 31.0], ["Making the bed", 30.5], ["Shoe care and laces", 29.9], ["Hanging laundry", 14.2], ["Washing dishes", 10.3], ["Sewing", 3.3]]]];
+const donut=$('#donut'),groups=all('#donut g'),legend=all('.row'),mix=$('.mix');
+let pinned=null;
+function highlight(item){
+  const i=item?.index, j=item?.sub;
+  donut.classList.toggle('active',!!item);
+  groups.forEach((g,k)=>{
+    g.classList.toggle('on',i===k);
+    legend[k].classList.toggle('on',i===k);
+    legend[k].setAttribute('aria-pressed',pinned?.index===k);
+  });
+  all('.mix .target').forEach(s=>s.classList.remove('target'));
+  if(j!=null){
+    for(const el of [groups[i],legend[i]])el.querySelector('[data-sub="'+j+'"]').classList.add('target')
+  }
+  const [name,h,sub]=rows[i]||[];
+  $('#groupTitle').textContent=name||'';
+  $('#hours').textContent=item?h+' h':'1,000 h';
+  $('#detail').textContent=!item?'Selected video':j!=null?sub[j][0]+' · '+sub[j][1]+' h':Math.round(h/rows.reduce((sum,d)=>sum+d[1],0)*100)+'% of the mix';
+}
+function fromTarget(target){
+  const el=target.closest('[data-idx]');
+  if(!el)return null;
+  const sub=target.closest('[data-sub]')?.dataset.sub;
+  return {index:+el.dataset.idx,sub:sub==null?null:+sub}
+}
+mix.addEventListener('pointerover',e=>{
+  if(e.pointerType==='touch')return;
+  highlight(fromTarget(e.target)||pinned)
+});
+mix.addEventListener('pointerleave',()=>highlight(pinned));
+mix.addEventListener('focusin',e=>highlight(fromTarget(e.target)));
+mix.addEventListener('focusout',()=>highlight(pinned));
+mix.addEventListener('keydown',e=>{
+  if(!['ArrowLeft','ArrowRight'].includes(e.key))return;
+  const row=e.target.closest('.row');
+  if(!row)return;
+  e.preventDefault();
+  const index=+row.dataset.idx;
+  const current=row.querySelector('.chip.target');
+  const length=rows[index][2].length;
+  const old=current?+current.dataset.sub:-1;
+  const sub=e.key==='ArrowRight'?(old+1)%length:old<=0?length-1:old-1;
+  highlight({index,sub});
+});
+mix.addEventListener('click',e=>{
+  const item=fromTarget(e.target);
+  pinned=pinned?.index===item?.index&&pinned?.sub===item?.sub?null:item;
+  highlight(pinned)
+});
+document.addEventListener('click',e=>{if(pinned&&!mix.contains(e.target)){pinned=null;highlight(null)}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){pinned=null;highlight(null)}});
+
+// The room pins and the galleries use the same full-size viewer.
+const photo=$('#photo'),full=$('#full'),sceneButtons=all('.scene'),flatButtons=$('#homes').dataset.publicFlats==='1'?all('.flat-choice'):all('.flat-choice').slice(0,1);
+let photoSet=sceneButtons,photoIndex=0;
+function selectImage(list,i){
+  const isFlat=list===flatButtons,chosen=list[i],img=chosen.querySelector('img');
+  const main=isFlat?$('#flat'):$('#room');
+  list.forEach((el,j)=>el.setAttribute('aria-pressed',i===j));
+  const title=isFlat?chosen.textContent:chosen.dataset.name;
+  const note=chosen.querySelector('small')?.textContent||(isFlat&&i===0?'61 opening parts · 7 recordings':'');
+  const caption=title+(note?' · '+note:'');
+  main.src=img.src;main.alt=caption;
+  $(isFlat?'#flatCaption':'#smallCaption').textContent=caption;
+  if(!motion.matches)main.animate([{opacity:.7},{opacity:1}],{duration:230});
+  return {src:img.src,caption}
+}
+function display(list,i){
+  photoSet=list;photoIndex=(i+list.length)%list.length;
+  const {src,caption}=selectImage(photoSet,photoIndex);
+  full.src=src;full.alt=caption;full.classList.toggle('plan',list===flatButtons);
+  $('#caption').textContent=caption;
+  $('#photoCount').textContent=(list===flatButtons?'Homes':'Sample flat')+'  /  0'+(photoIndex+1)+' of 0'+list.length;
+  if(!photo.open){photo.showModal();runReplay()}
+}
+for(const buttons of [sceneButtons,flatButtons]){
+  buttons.forEach((el,i)=>el.onclick=()=>selectImage(buttons,i));
+  $(buttons===flatButtons?'#openFlat':'#openRoom').onclick=()=>display(buttons,buttons.findIndex(b=>b.getAttribute('aria-pressed')==='true'));
+}
+selectImage(sceneButtons,0);
+all('.pin').forEach(pin=>pin.onclick=()=>display(sceneButtons,+pin.dataset.room));
+$('#prev').onclick=()=>display(photoSet,photoIndex-1);
+$('#next').onclick=()=>display(photoSet,photoIndex+1);
+photo.onkeydown=e=>{
+  if(e.key==='ArrowLeft')$('#prev').click();
+  if(e.key==='ArrowRight')$('#next').click()
+};
+let start;
+full.addEventListener('touchstart',e=>{start=e.touches.length===1?e.touches[0].clientX:null},{passive:true});
+full.addEventListener('touchend',e=>{
+  if(start==null)return;
+  const dx=e.changedTouches[0].clientX-start;
+  if(Math.abs(dx)>50)display(photoSet,photoIndex-Math.sign(dx))
+},{passive:true});
+$('.compare input').oninput=e=>{
+  const pct=+e.target.value;
+  $('.compare').style.setProperty('--split',pct+'%');
+  $('.compare .tag.left').hidden=pct<32;
+  $('.compare .tag.right').hidden=pct>70;
+  e.target.setAttribute('aria-valuetext',pct+'% offline render, '+(100-pct)+'% MuJoCo');
+};
+const tools=all('.tool-strip button');
+function selectTool(el){
+  tools.forEach(b=>b.setAttribute('aria-pressed',el===b));
+  const {w,spans,file}=el.dataset,clip=spans.split(',').map(Number);
+  all('.specimens figure>div').forEach((box,i)=>{
+    if(i===1&&window.toolView3d){window.toolView3d(box,el.textContent.trim().toLowerCase());return;}
+    const left=clip[2*i],width=clip[2*i+1]-left;
+    const desc=el.textContent+', '+box.nextElementSibling.textContent;
+    box.innerHTML='<svg role="img" aria-label="'+desc+'" viewBox="'+left+' 0 '+width+' 124" preserveAspectRatio="xMidYMid '+(i===0?'slice':'meet')+'"><image href="'+file+'" width="'+w+'" height="124"/></svg>';
+  })
+}
+tools.forEach(el=>el.onclick=()=>selectTool(el));
+selectTool(tools[0]);
+
+})();
 </script>
 <script>
-(async function(){
-if(window.THREE_READY) await window.THREE_READY;      // the local full-quality bundle loads three.js as ES modules first
-const $=s=>document.querySelector(s), stage=$("#stage"), say=t=>$("#status").textContent=t||"";
-let sayT=0; const flash=t=>{ say(tr(t)); clearTimeout(sayT); sayT=setTimeout(()=>say(""),1500); };
-// ---------- language: 中文 default, English on the 中 / EN button (remembered), or ?lang=en ----------
-const EN={"样板间":"Sample flat","前往房间":"Go to room","水槽":"Kitchen sink","餐厅":"Dining area","主卧":"Main bedroom","61 扇门与抽屉":"61 doors & drawers","头部":"Head","左手":"Left hand","右手":"Right hand","隐藏界面 (H)":"Hide controls (H)","显示界面 (H)":"Show controls (H)","结束漫游":"End tour","手腕轨迹":"Wrist paths","HomeEgo-1K 房间":"HomeEgo-1K rooms","公寓":"Flats","门、柜门、抽屉":"Doors, cabinet doors, drawers","在 3D 里点一下就开或关":"Click one in 3D to open or close it",
- "全部打开":"Open all","全部关上":"Close all","录制的片段":"Recorded segments","自由视角":"Free view","跟随":"Follow","第一人称":"First person","漫游":"Walk",
- "俯视":"Top","斜视":"Tilt","显示":"Show","关于":"About","深色":"Dark","浅色":"Light","头部轨迹":"Head path","双手（21 个关节）":"Hands (21 joints)","头戴相机":"Head camera",
- "墙自动隐藏（自由视角：靠近你的一半切到 1.1 m）":"Hide near walls (free view: the half near you is cut at 1.1 m)","房间名":"Room names",
- "阴影：房间的光照和阴影已经烘焙进贴图。":"Shadows: the room's light and shadows are baked into its textures.","结果页 ↗":"Results ↗","版本对比 ↗":"Version comparison ↗",
- "7 套真实公寓，每套一个最好的重建版本 + 在这套房里录的家务":"Seven real flats, each rebuilt as a simulation-ready room, with chores recorded in them",
- "上一段":"Previous segment","下一段":"Next segment","后退一帧（←）":"Back one frame (←)","前进一帧（→）":"Forward one frame (→)","播放 / 暂停（空格）":"Play / pause (space)","循环播放":"Loop","速度":"Speed",
- "俯视全屋":"Whole flat from above","斜视全屋":"Whole flat, tilted","放大":"Zoom in","缩小":"Zoom out","坐标轴：x 红、y 绿、z 蓝（朝上）":"Axes: x red, y green, z blue (up)",
- "左转（Q）":"Turn left (Q)","前进（W）":"Forward (W)","右转（E）":"Turn right (E)","左移（A）":"Left (A)","后退（S）":"Back (S)","右移（D）":"Right (D)","走动":"Walk","视角":"View","时间":"Time",
- "版本":"Version","仿真":"Simulation","说明":"Note","房间":"room","制作中":"in progress","加载片段…":"Loading segment…","片段加载失败":"Segment failed to load",
- "这扇柜门正按录制的动作播放":"This door is following the recorded motion","房间还在处理，稍后再来":"Rooms are still being processed","这套房还没有配好的片段。":"No segments for this flat yet.",
- "全部打开 ":"Open all","开始":"starts","结束":"ends","手碰到柜门":"hand touches the door","松手":"hand lets go","拿起刀":"picks up the knife","放下刀":"puts the knife down",
- "客厅":"Living room","走廊":"Hallway","卧室":"Bedroom","厨房":"Kitchen","卫生间":"Bathroom","阳台":"Balcony","衣帽间":"Dressing room",
- "切菜":"Chopping","拖地":"Mopping","扫地":"Sweeping","擦拭":"Wiping","削皮":"Peeling","洗碗":"Washing dishes","开玄关柜门":"Hall cabinet","叠衣服":"Folding clothes","叠袜子":"Folding socks",
- "叠纸巾":"Folding tissues","叠被子":"Folding the quilt","叠东西":"Folding","手洗衣物":"Hand-washing clothes","擦鞋 / 系鞋带":"Shoes","铺床":"Making the bed","收拾整理":"Tidying up","开柜门":"Opening doors","其他":"Other",
- "柜门":"cabinet door","抽屉":"drawer","房门":"room door","冰箱门":"fridge door","淋浴门":"shower door","部件":"part","玄关柜":"Hall cabinet","厨房地柜":"Kitchen base cabinet","厨房吊柜":"Kitchen wall cabinet",
- "冰箱":"Fridge","阳台地柜":"Balcony base cabinet","阳台吊柜":"Balcony wall cabinet","卧室衣柜":"Bedroom wardrobe","主卧衣柜":"Main bedroom wardrobe","小卧室吊柜":"Small bedroom wall cabinet",
- "隐藏视频小窗":"Hide the video","隐藏视频小窗（“显示”菜单里可再打开）":"Hide the video (turn it back on in the Show menu); tap the video to make it larger or smaller", "主卧床头柜":"Main bedroom nightstand","小卧室床头柜":"Small bedroom nightstand","卫生间台盆柜":"Bathroom vanity","主卫台盆柜":"En-suite vanity","梳妆台":"Dressing table","人手":"Human hands","视频小窗（有打码视频的片段）":"Video window (segments with a face-blurred video)","灵巧手":"Dexterous hand","手":"Hands",
- "灵巧手：Shadow Hand 的回放，只在有回放的片段里（切菜、开玄关柜门）。":"Dexterous hand: a Shadow Hand replay, only in segments that have one (chopping, opening the hall cabinet)."};
-let LANG="en"; try{ const q=new URLSearchParams(location.search).get("lang"); LANG=q==="en"?"en":q==="zh"?"zh":(localStorage.getItem("hv_lang")||"en"); }catch(e){}
-function tr(s){ if(LANG!=="en"||s==null) return s; if(EN[s]) return EN[s]; let m; if((m=/^(.+)(开始|结束)$/.exec(s))&&EN[m[1]]) return `${EN[m[1]]} ${EN[m[2]]}`; return s; }
-const ZH0=new Map();
-document.querySelectorAll("#viewPop label").forEach(el=>{if(!el.querySelector("span")){const a=document.createElement("span");a.textContent=el.lastChild.textContent;el.lastChild.replaceWith(a)}});
-
-function applyPublic(){ const C=window.PUBLIC; if(!C) return; document.querySelectorAll("#brand .links").forEach(e=>e.hidden=true);
-  $("#brand p").textContent=LANG==="en"?C.sub_en:C.sub_zh; $("#brand h1").lastChild.textContent=C.title; $("#foot").hidden=false; $("#foot").textContent=LANG==="en"?C.foot_en:C.foot_zh; document.title=C.title; }
-function applyStatic(){ document.querySelectorAll("#ui *").forEach(el=>{ if(!ZH0.has(el)) ZH0.set(el,{}); const o=ZH0.get(el);
-    for(const a of ["title","aria-label"]) if(el.hasAttribute(a)){ if(!(a in o)) o[a]=el.getAttribute(a); el.setAttribute(a,tr(o[a])); }
-    if(el.children.length===0&&el.textContent.trim()&&!el.closest("#segs,#cap,#flats,#aboutPop,#time,#segTag,#status,#doorRead,#hint,#mks,#mkTip,#tLang,#tTheme,#play")){ if(!("t" in o)) o.t=el.textContent; el.textContent=tr(o.t); } });
-  const h1=$("#brand h1").lastChild; if(!h1.__zh) h1.__zh=h1.textContent; h1.textContent=tr(h1.__zh.trim());
-  document.documentElement.lang=LANG==="en"?"en":"zh"; $("#tLang").textContent=LANG==="en"?"EN / 中":"中 / EN"; applyPublic();
-  $("#pip").dataset.camera=LANG==="en"?"Head camera":"头戴相机";
-  $("#focus").title=tr(document.body.classList.contains("clean")?"显示界面 (H)":"隐藏界面 (H)"); }
-const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const SMALL=matchMedia("(max-width:760px)").matches||(navigator.deviceMemory&&navigator.deviceMemory<=4);
-const fmt=t=>{t=Math.max(0,t); const m=Math.floor(t/60), s=t-m*60; return `${String(m).padStart(2,"0")}:${s.toFixed(1).padStart(4,"0")}`;};
-
-// ---------- three ----------
-let dirty=true, stamp="", wasPlaying=false, dirtyAt=0;
-const renderer=new THREE.WebGLRenderer({antialias:true}); renderer.setPixelRatio(Math.min(devicePixelRatio,SMALL?1.65:2)); stage.prepend(renderer.domElement); renderer.domElement.tabIndex=0;
-renderer.domElement.addEventListener("webglcontextrestored",()=>location.reload());
-const scene=new THREE.Scene(), cam=new THREE.PerspectiveCamera(50,1,0.02,300); cam.up.set(0,0,1);
-const ctr=new THREE.OrbitControls(cam,renderer.domElement); ctr.enableDamping=true; ctr.dampingFactor=0.12; ctr.screenSpacePanning=true; ctr.maxPolarAngle=Math.PI*0.495;
-const screenExtent={value:new THREE.Vector2()};
-function size(){const r=stage.getBoundingClientRect();screenExtent.value.set(r.width,r.height); renderer.setSize(r.width,r.height,false);requestAnimationFrame(repaint); cam.aspect=r.width/Math.max(1,r.height); cam.updateProjectionMatrix();}
-new ResizeObserver(size).observe(stage); size();
-const AV={};
-const theme=()=>{ scene.background=new THREE.Color(css("--scene"));repaint(); };
-theme(); new MutationObserver(theme).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
-const ANISO=renderer.capabilities.getMaxAnisotropy();
-// Separate repeating surface maps, incident light, and local reflection probes.
-const boardOrigin={value:new THREE.Vector3(-1.13,-1.4759,0)};
-const U={hide:{value:0},floor:{value:0},center:{value:new THREE.Vector3()},cam:{value:new THREE.Vector3()},near:{value:0}};
-const env={map:{value:null},pos:{value:new THREE.Vector3()},lo:{value:new THREE.Vector3()},hi:{value:new THREE.Vector3()},ready:{value:0}};
-// A short reflected view supplies coherent highlights on polished floor tiles.
-const floorRT=new THREE.WebGLRenderTarget(640,384,{minFilter:THREE.LinearMipmapLinearFilter,generateMipmaps:true});
-const mirrorCam=new THREE.PerspectiveCamera(),dir=new THREE.Vector3();
-const flat={tex:{value:null},pose:{value:new THREE.Matrix4()},on:{value:0},contact:{value:null}};
-function floorPass(){
- flat.on.value=0;
- if(!cur||SMALL||mode!=="walk"||cam.position.z<cur.R.floor_z+.1)return;
- const floor=cur.R.floor_z;
- mirrorCam.copy(cam);
- mirrorCam.position.z=2*floor-cam.position.z;
- cam.getWorldDirection(dir);dir.z*=-1;
- mirrorCam.up.set(0,0,-1);mirrorCam.lookAt(dir.add(mirrorCam.position));mirrorCam.updateMatrixWorld();
- flat.pose.value.multiplyMatrices(mirrorCam.projectionMatrix,mirrorCam.matrixWorldInverse);
- const av=actG.visible,prop=propsG.visible;
- actG.visible=propsG.visible=false;
- flat.tex.value=null;flat.on.value=-1;
- renderer.setRenderTarget(floorRT);renderer.render(scene,mirrorCam);renderer.setRenderTarget(null);
- flat.on.value=1;flat.tex.value=floorRT.texture;
- actG.visible=av;propsG.visible=prop;
-}
-
-const VS=`
-attribute vec2 lightUV;
-varying vec3 P, N;
-varying vec2 st, lm;
-void main(){
-  P=(modelMatrix*vec4(position,1.)).xyz;
-  N=mat3(modelMatrix)*normal;
-  st=uv;lm=lightUV;
-  gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
-}`;
-const FS=`
-varying vec3 P,N;
-varying vec2 st,lm;
-uniform sampler2D paint, light, relief;
-uniform samplerCube probe;
-uniform sampler2D reflected, contact;
-uniform mat4 reflectedVP;
-uniform float reflection;
-uniform vec3 board;
-uniform vec3 coat, eye, focus, source, low, high;
-uniform float hide, nearCut, bottom, rough, metal, emit, alpha, hasTex, hasRelief, ready, kind, part, shell, opened;
-vec3 bump(vec3 n, vec2 slope){
-  vec3 a=dFdx(P),b=dFdy(P);
-  vec2 u=dFdx(st),v=dFdy(st);
-  vec3 x=cross(b,n),y=cross(n,a);
-  vec3 T=x*u.x+y*v.x,B=x*u.y+y*v.y;
-  return normalize(n+(T*slope.x+B*slope.y)*inversesqrt(max(max(dot(T,T),dot(B,B)),1e-17)));
-}
-void main(){
-  vec3 dx=dFdx(P),dy=dFdy(P),gn=normalize(cross(dx,dy));
-  if(reflection<0.&&P.z<bottom+.003)discard;
-  vec3 V=normalize(cameraPosition-P);
-  vec3 n=normalize(N); if(dot(V,n)<0.)n=-n;
-  if(nearCut>0. && distance(P,eye)<nearCut && P.z>bottom+.08){
-    if(eye.y>-.3||shell==3.||distance(P,eye)<.30)discard;
-  }
-  if(hide>.5 && P.z>bottom+.12){
-    vec2 toCam=eye.xy-focus.xy;
-    float z=dot(toCam,P.xy-focus.xy)/max(length(toCam),.001);
-    if(P.z>bottom+1.10 && z>-.4 && length(eye.xy-focus.xy)>.1) discard;
-    if(shell==3.&&abs(gn.z)<.3&&(!gl_FrontFacing||z>0.))discard;
-  }
-  vec3 albedo=coat;
-  if(hasTex>.5)albedo=pow(texture2D(paint,st).rgb,vec3(2.2));
-  if(kind>=9.){
-    vec2 d=(fract(st)-.5)*vec2(.8,1.);
-    albedo=kind==9.?vec3(.3,.015,.012):vec3(.79,.39,.10);
-    float a=atan(d.y,d.x);
-    if(length(d)<.197+.078*sin(5.*a))albedo=kind==9.?vec3(1.,.54,.11):vec3(.41,.06,.014);
-    if(length(d)<.087)albedo=vec3(.86,.73,.52);
-  }
-  if(kind==8.){
-    vec2 uv=fract(st);
-    vec3 paper=vec3(.85,.66,.53);
-    vec3 printInk=mix(paper,vec3(.62,.09,.035),1.-smoothstep(.237,.242,length((uv-vec2(.46,.68))*vec2(.8,1.))));
-    float ridge=uv.y-.4-.07*sin(uv.x*7.)-.13*uv.x;
-    printInk=mix(printInk,vec3(.72,.45,.08),1.-smoothstep(-.003,.003,ridge));
-    printInk=mix(printInk,vec3(.11,.20,.17),1.-smoothstep(.21,.215,uv.y+.09*cos(uv.x*5.)));
-    albedo=mix(printInk,paper,step(.443,max(abs(uv.x-.5),abs(uv.y-.5))));
-  }
-  float r=rough;
-  if(hasRelief>.5){
-    vec3 micro=texture2D(relief,st).rgb;
-    r=mix(r,micro.b,.7);
-    n=bump(n,(micro.xy*2.-1.)*.58);
-  }
-  float nv=max(.001,dot(n,V));
-  vec3 gi=(exp(texture2D(light,lm).rgb*3.0445224)-1.)*.5;
-  if(shell==2.)gi=mix(vec3(1.3,1.21,1.14)*(.76+.28*n.z),clamp(gi,vec3(.3),vec3(2.8)),.35);
-  if(part>.5){
-    float shade=1.-smoothstep(.05,.95,dot(gi,vec3(.3,.6,.1)));
-    gi+=vec3(1.,.93,.86)*shade*(.17+opened*.68);
-  }
-  if(kind==4.)gi=vec3(1.);
-  if(shell==4.){
-    vec3 key=P.x< -5.5?vec3(1.95,1.91,1.49):vec3(2.07,1.94,1.87);
-    float diffuse=.62+.50*max(dot(n,normalize(vec3(.32,.52,1.))),-.4);
-    gi=key*diffuse*(.34+.66*exp(-2.1*lm.x));
-    if(kind==6.){albedo+=vec3(.005,.006,.008);gi*=.92;}
-  }
-  if(kind==7.&&abs(n.z)>.95&&P.z<-.7&&P.z>-.78&&P.y<-.8){
-    vec2 q=P.xy-board.xy;
-    q=abs(vec2(q.x+.025*q.y,q.y-.025*q.x))-vec2(.153,.198);
-    gi*=1.-.69*exp(-length(max(q,0.))*140.);
-  }
-  vec3 radiance=albedo*(gi+.105+emit);
-  float f=pow(1.-nv,5.);
-  vec3 R=reflect(-V,n);
-  vec3 d=max((high-P)/(R+.00001),(low-P)/(R+.00001));
-  float farHit=max(0.,min(min(d.x,d.y),d.z));
-  vec3 lookup=P+R*farHit-source;
-  float inside=1.-smoothstep(.0,.7,length(P-clamp(P,low,high)));
-  vec3 spec=vec3(.63,.64,.65)*(.72+.46*R.z);
-  if(ready>.5&&inside>0.){
-    vec3 ref=textureCube(probe,lookup,max(.0,r*6.8)).rgb;
-    spec=mix(spec,ref*ref*5.,inside);
-  }
-  bool onFloor=abs(P.z-bottom)<.004&&n.z>.92;
-  if(onFloor&&reflection>.5){
-    vec4 proj=reflectedVP*vec4(P,1.);
-    vec2 uv=proj.xy/proj.w*.5+.5+n.xy*.05;
-    vec3 c=texture2D(reflected,uv,2.15+r*3.).rgb;
-    spec=mix(spec,c*c*2.85,.9);
-  }
-  float gloss=pow(1.-r,2.);
-  vec3 fr=mix(vec3(.04),albedo,metal);
-  fr=mix(fr,vec3(.96),f)*gloss;
-  if(kind==3.)fr*=.86;
-  if(onFloor)fr*=1.36;
-  radiance=radiance*(1.-metal*.83)*(1.-f*gloss*.63)+spec*fr;
-  if(onFloor)radiance*=exp(-2.25*texture2D(contact,(P.xy+vec2(8.6,2.6))*.1).r);
-  if(kind==1.)radiance=mix(vec3(2.1,2.45,2.9),vec3(6.1,6.9,8.2),smoothstep(-1.2,.4,P.z));
-  if(kind==2.)radiance=albedo*emit*1.8;
-  if(kind==4.)radiance=mix(albedo*.6,spec,.38);
-  if(kind==5.)radiance=mix(radiance,spec,.76);
-  if(ready<-.5){gl_FragColor=vec4(sqrt(max(radiance,vec3(0.))*.2),alpha);return;}
-  vec3 x=max(radiance,vec3(0.));
-  vec3 col=pow(x*(.535/(1.+.405*x)),vec3(.48));
-  gl_FragColor=vec4(col,kind==4.?min(.68,alpha+.34*f):1.);
-}`;
-function surface(m,light,role,isPart){
- const {c,r,a,e,t}=m, glass=t==="glass";
- const mat=new THREE.ShaderMaterial({vertexShader:VS,fragmentShader:FS,transparent:glass,depthWrite:!glass,side:THREE.DoubleSide,
-  uniforms:{
-    board:boardOrigin,reflection:flat.on,reflected:flat.tex,reflectedVP:flat.pose,contact:flat.contact,hide:U.hide,nearCut:U.near,eye:U.cam,bottom:U.floor,focus:U.center,
-    probe:env.map,source:env.pos,low:env.lo,high:env.hi,ready:env.ready,
-    paint:m.colorMap,hasTex:m.painted,light:{value:light},relief:m.normalMap,hasRelief:m.detailed,
-    coat:{value:new THREE.Vector3(...c)},rough:{value:r},metal:{value:m.m},alpha:{value:a},emit:{value:e>9&&t!=="lit"?0:e},
-    kind:{value:({sky:1,lit:2,black:3,glass:4,mirror:5,cloth:6,worktop:7,print:8,red:9,seal:10})[t]||0},shell:{value:role},part:{value:+isPart},opened:{value:0}
-  }});
- mat.name=glass?"glass":"surface";
- return mat;
-}
-// Render a small, parallax-corrected cube from the model. No photographs.
-const zones=[
- [-1.86,-1.29,-.24,-3,-2.5,-.7,-.29],
- [-.96,1.39,-.32,-2.43,-.34,.68,5.61],
- [-1.14,4.25,-.25,-2.59,-.3,.62,5.7],
- [-1.36,6.37,-.24,-2.7,5.56,.49,7.22],
- [-4.04,2.7,-.29,-5.54,1.9,-2.34,3.37],
- [-3.85,4.18,-.34,-5.54,3.25,-2.62,7.22],
- [-5.33,1.45,-.22,-6.65,-.34,-4.15,2.08],
- [-6.75,4.66,-.23,-8.5,3.1,-5.51,6.53],
- [-7.27,1.17,-.27,-8.25,-.28,-6.69,2.02],
- [-3.4,1.21,-.27,-4.11,-.2,-2.55,2.05],
- [-6.5,2.59,-.3,-8.29,2.05,-5.52,3.2]
-];
-const probes=new Map();
-function reflectRoom(room){
- if(!room||!seg)return;
- const p=mode==="free"?ctr.target:mode==="follow"?(headAt(T)?.p||cam.position):cam.position;
- let best=Infinity,id=0;
- zones.forEach(([x,y,z,x0,y0,x1,y1],i)=>{
-  const cost=(p.x-x)**2+(p.y-y)**2+60*(Math.max(0,x0-p.x,p.x-x1)**2+Math.max(0,y0-p.y,p.y-y1)**2);
-  if(cost<best){best=cost;id=i}
- });
- const [x,y,z,x0,y0,x1,y1]=zones[id];
- env.pos.value.set(x,y,z);env.lo.value.set(x0,y0,-1.61);env.hi.value.set(x1,y1,.94);
- if(!probes.has(id)){flat.on.value=0;
-  const rt=new THREE.WebGLCubeRenderTarget(SMALL?128:256,{generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter});
-  const cube=new THREE.CubeCamera(.018,13,rt);cube.position.copy(env.pos.value);
-  const before=[U.hide.value,U.near.value,actG.visible,propsG.visible];
-  U.hide.value=U.near.value=0;actG.visible=propsG.visible=false;
-  room.ceil.forEach(o=>o.visible=true);env.ready.value=-1;env.map.value=null;
-  cube.update(renderer,scene);
-  [U.hide.value,U.near.value,actG.visible,propsG.visible]=before;
-  room.ceil.forEach(o=>o.visible=mode!=="free");probes.set(id,rt);
- }
- env.ready.value=1;env.map.value=probes.get(id).texture;
-}
-const getJSON=async n=>(await fetch("data/"+n)).json();
-const ROOMS=(await getJSON("rooms.json")).rooms;
-const cache={};
-function prog(f,t){const b=$("#prog");b.hidden=f>=1;b.firstElementChild.style.width=f*100+"%";say(t);}
-const asset="data/room/", mapsPath=asset+(SMALL?"small/":"");
-async function readBin(file){
- const r=await fetch(asset+file);if(!r.ok)throw Error(file);
- return file==="mesh.bin"?new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer():r.arrayBuffer();
-}
-async function tile(blob,limit){
- const img=await createImageBitmap(blob,{imageOrientation:"flipY",colorSpaceConversion:"none"});
- let src=img;
- if(limit&&Math.max(img.width,img.height)>limit){
-   const k=limit/Math.max(img.width,img.height);
-   src=await createImageBitmap(img,{resizeWidth:Math.max(1,Math.round(img.width*k)),resizeHeight:Math.max(1,Math.round(img.height*k)),resizeQuality:"high"});img.close();
- }
- const t=new THREE.Texture(src);t.wrapS=t.wrapT=THREE.RepeatWrapping;
- t.anisotropy=Math.min(ANISO,SMALL?4:8);t.needsUpdate=true;
- t.onUpdate=()=>{src.close();t.onUpdate=null};
- t.addEventListener("dispose",()=>src.close());return t;
-}
-async function finishes(){
- const [M,bin]=await Promise.all([getJSON("room/finish.json"),readBin("swatches.bin")]);
- let pos=0; await Promise.all(M.map(async m=>{
-  m.normalMap={value:null};m.detailed={value:0};m.colorMap={value:null};m.painted={value:0};m.meshes=[];
-  if(!m.s)return;const blob=new Blob([bin.slice(pos,pos+m.s)],{type:"image/jpeg"});pos+=m.s;
-  m.colorMap.value=await tile(blob);m.painted.value=1;
- }));
- return M;
-}
-async function sharpen(M){
- const tasks=[];
- M.forEach((m,i)=>{if(m.h)tasks.push({i,m,d:false});if(m.d)tasks.push({i,m,d:true})});
- const box=new THREE.Box3();
- function prioritize(){
-  const p=mode==="follow"||mode==="fp"?headAt(T)?.p:mode==="free"?ctr.target:cam.position;
-  if(!p)return;
-  for(const m of M)m.rank=Math.min(...m.meshes.map(o=>box.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld).distanceToPoint(p)));
-  tasks.sort((a,b)=>(a.m.rank+(a.d?.8:0))-(b.m.rank+(b.d?.8:0)));
- }
- async function next(){
-  while(tasks.length){
-   if(tasks.length%6===0)prioritize();
-   const {i,m,d}=tasks.shift(),key=d?"normalMap":"colorMap";
-   try{
-    const r=await fetch(mapsPath+i+(d?"d":"")+".jpg",{priority:"low"});if(!r.ok)continue;
-    const t=await tile(await r.blob(),SMALL?(d?384:768):(d?1024:2048));
-    m[key].value?.dispose();m[key].value=t;if(d)m.detailed.value=1; if(performance.now()-dirtyAt>650)repaint();
-   }catch(e){console.warn("Detail map unavailable",i)}
-   await new Promise(resolve=>setTimeout(resolve,35));
-  }
- }
- prioritize();await Promise.all([next(),next()]);document.body.dataset.detail="ready";repaint();
-}
-async function loadRoom(R){
- if(cache[R.id])return cache[R.id];
- let done=0;
- const tick=()=>prog(++done/11,LANG==="en"?"Loading Sample flat…":"正在加载样板间…");tick();
- const [mesh,rows,M,A,contact,...maps]=await Promise.all([readBin("mesh.bin"),getJSON("room/mesh.json"),finishes(),getJSON(R.art),new THREE.TextureLoader().loadAsync(asset+"contact.png"),
- ...Array.from({length:5},(_,k)=>new THREE.TextureLoader().loadAsync(mapsPath+"light"+k+".jpg"))].map(p=>p.then(v=>{tick();return v})));
- contact.flipY=false;flat.contact.value=contact;
- for(const t of maps){t.generateMipmaps=false;t.minFilter=THREE.LinearFilter;}
- const root=new THREE.Group(),ceil=[],joints=[];
- for(const [offset,n,count,index,k,role,j,x,y,z] of rows){
-  if(index===65)M[index].t="print";if(index===15)M[index].t="red";if(index===32)M[index].t="seal";if(index===67)M[index].t="worktop";if(index===92)M[index].t="cloth";const g=new THREE.BufferGeometry();let pos=offset;
-  function att(name,Type,channels,norm=false){
-   const a=new Type(mesh,pos,n*channels);pos+=a.byteLength;
-   g.setAttribute(name,new THREE.BufferAttribute(a,channels,norm));return a;
-  }
-  att("position",Float32Array,3);const st=att("uv",Int16Array,2);
-  g.setAttribute("uv",new THREE.BufferAttribute(Float32Array.from(st,t=>t/2048),2));
-  att("lightUV",Uint16Array,2,true);att("normal",Int16Array,3,true);
-  const Type=n<65536?Uint16Array:Uint32Array;
-  g.setIndex(new THREE.BufferAttribute(new Type(mesh,(pos+3)&~3,count),1));g.computeBoundingBox();
-  const o=new THREE.Mesh(g,surface(M[index],maps[Math.max(k,0)],role,j>=0));
-  M[index].meshes.push(o);o.userData.shell=role;
-  if(role===1){ceil.push(o);o.name="roof_ceil"}
-  if(j>=0){
-   if(!joints[j]){const node=new THREE.Group();node.name=A.links[j].node;node.position.set(x,y,z);root.add(node);joints[j]=node;}
-   joints[j].add(o);
-  }else root.add(o);
- }
- const room={root,ceil,R,art:setupArt(root,A),segs:[],tools:{},M};
- prog(1,"");
-  if(R.tool_models){ try{ const TM=await getJSON(R.tool_models);
-    for(const key in TM){ const b=await smallGLB(TM[key].file); const gl=await new Promise((res,rej)=>new THREE.GLTFLoader().parse(b,"",res,rej));
-      gl.scene.traverse(o=>{ if(o.isMesh){ const m=o.material; o.material=new THREE.MeshLambertMaterial({map:m.map||null,color:m.map?0xc8c8c8:m.color,emissive:0x111111,side:THREE.DoubleSide}); if(o.material.map) o.material.map.encoding=THREE.LinearEncoding; } });
-      const g=new THREE.Group(); g.add(gl.scene); g.matrixAutoUpdate=false; const S=new THREE.Matrix4().fromArray(TM[key].S.flat()).transpose(); g.matrix.copy(S); root.add(g);
-      (room.tools[key]||[]).forEach(t=>t.n.visible=false); room.toolModels=room.toolModels||{}; room.toolModels[key]={g,S}; } }catch(e){ console.warn("tool models",e); } }
-  if(R.segs) room.segs=(await getJSON(R.segs)).segs;room.segs.forEach((s,i)=>s.thumb=asset+"view"+i+".jpg");
-  return cache[R.id]=room;
-}
-
-// ---------- articulated parts (sample flat): node '<unit>|<link>' at the joint pivot, closed pose ----------
-function setupArt(root,A){ const list=[];
-  for(const lk of A.links){ const n=root.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(lk.node)); if(!n) continue;
-    const s={n,lk,q:0,goal:0,q0:n.quaternion.clone(),p0:n.position.clone(),ax:new THREE.Vector3(...lk.axis).normalize(),driven:false}; n.traverse(m=>m.userData.part=s); list.push(s); }
-  return list; }
-const _q=new THREE.Quaternion();
-function artSet(s){s.n.children.forEach(o=>o.material.uniforms.opened.value=Math.min(1,s.q/s.lk.hi)); if(s.lk.type==="revolute"){ _q.setFromAxisAngle(s.ax,s.q); s.n.quaternion.copy(_q).multiply(s.q0); } else s.n.position.copy(s.p0).addScaledVector(s.ax,s.q); }
-// Base joint animation on elapsed time, even when rendering skips frames.
-function movePart(s,goal){
-  if(s.driven)return;
-  s.start=s.q;s.goal=goal;s.since=performance.now();
-  const rate=s.lk.type==="revolute"?1.6:.55;
-  s.duration=Math.max(120,1000*Math.abs(goal-s.start)/rate);
-  repaint();
-}
-function artStep(){
-  if(!cur?.art)return;
-  const now=performance.now();
-  for(const s of cur.art){
-    if(s.driven||s.q===s.goal)continue;
-    const p=Math.min(1,(now-s.since)/s.duration);
-    s.q=p>=1?s.goal:s.start+(s.goal-s.start)*p*p*(3-2*p);
-    artSet(s);
-  }
-}
-function artReset(){ if(cur&&cur.art) for(const s of cur.art){ s.q=s.goal=0; s.driven=false; artSet(s);} }
-$("#openAll").onclick=()=>{ if(cur&&cur.art) for(const s of cur.art) movePart(s,s.lk.hi); flash("全部打开"); };
-$("#closeAll").onclick=()=>{ if(cur&&cur.art) for(const s of cur.art) movePart(s,0); flash("全部关上"); };
-
-// ---------- replay overlay: head camera frustum, path, both hands as 21-joint skeletons with capsules ----------
-const actG=new THREE.Group(); scene.add(actG);
-const BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[0,9],[9,10],[10,11],[11,12],[0,13],[13,14],[14,15],[15,16],[0,17],[17,18],[18,19],[19,20],[5,9],[9,13],[13,17]];
-let seg=null, T=0, playing=false;
-const VID=document.createElement("video"); VID.muted=true; VID.playsInline=true; VID.preload="auto"; VID.crossOrigin="anonymous"; let vtex=null;
-function setVideo(url){ const pl=AV.head&&AV.head.userData.plane; if(!url){ VID.removeAttribute("src"); VID.load(); if(pl) pl.visible=false; $("#pip").hidden=true; return; }
-  VID.src=url; try{ VID.load(); }catch(e){} if(!vtex){ vtex=new THREE.VideoTexture(VID); vtex.encoding=THREE.LinearEncoding; } if(pl){ pl.material.map=vtex; pl.material.needsUpdate=true; pl.visible=true; }
-  $("#pip").hidden=!$("#oPip").checked; if(!$("#pip").querySelector("video")) $("#pip").appendChild(VID); }
-function syncVideo(){ if(!seg||!seg.video||!VID.src) return; const r=+$("#speed").value; if(VID.playbackRate!==r) VID.playbackRate=r;
-  if(playing){if(VID.paused&&!VID.ended)VID.play().catch(()=>{});} else { if(!VID.paused) VID.pause(); if(Math.abs(VID.currentTime-T)>0.04) VID.currentTime=T; } }
-scene.add(new THREE.HemisphereLight(0xffffff,0x8a8f99,0.9)); { const dl=new THREE.DirectionalLight(0xffffff,0.6); dl.position.set(1,-2,4); scene.add(dl); }
-function handRig(tint){ const skin=new THREE.Color(0xd9a184).lerp(tint,0.62), mat=new THREE.MeshLambertMaterial({color:skin,emissive:skin.clone().multiplyScalar(0.3)}); const g={};
-  g.bones=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.78,1,1,14,1),mat,BONES.length); g.joints=new THREE.InstancedMesh(new THREE.SphereGeometry(1,16,12),mat,21);   // cylinders taper towards the fingertip
-  const pg=new THREE.BufferGeometry(); pg.setAttribute("position",new THREE.BufferAttribute(new Float32Array(7*3),3)); pg.setIndex([0,1,2, 0,2,3, 0,3,4, 0,4,5, 0,5,6]);
-  g.palm=new THREE.Mesh(pg,new THREE.MeshLambertMaterial({color:skin,emissive:skin.clone().multiplyScalar(0.3),side:THREE.DoubleSide}));
-  for(const m of [g.bones,g.joints,g.palm]){ m.frustumCulled=false; actG.add(m); } return g; }
-AV.L=handRig(new THREE.Color(css("--left"))); AV.R=handRig(new THREE.Color(css("--right")));
-function frustum(){ const g=new THREE.Group(), z=.12, h=Math.tan(THREE.MathUtils.degToRad(45))*z, w=h*4/3;
-  const P=[[0,0,0],[-w,-h,z],[w,-h,z],[w,h,z],[-w,h,z]], E=[[0,1],[0,2],[0,3],[0,4],[1,2],[2,3],[3,4],[4,1]], pos=[];
-  for(const [a,b] of E) pos.push(...P[a],...P[b]); const geo=new THREE.BufferGeometry(); geo.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
-  const col=new THREE.Color(css("--head")); g.add(new THREE.LineSegments(geo,new THREE.LineBasicMaterial({color:col}))); g.add(new THREE.Mesh(new THREE.SphereGeometry(0.013,12,8),new THREE.MeshBasicMaterial({color:col})));
-  // image plane at the frustum's far end, (x right, y down, z forward) camera frame: the blurred head video plays here when a segment has one
-  const pl=new THREE.Mesh(new THREE.PlaneGeometry(2*w,2*h),new THREE.MeshBasicMaterial({color:0xffffff,side:THREE.DoubleSide})); pl.position.z=z; pl.rotation.x=Math.PI; pl.visible=false; g.add(pl); g.userData.plane=pl; return g; }
-AV.head=frustum(); actG.add(AV.head);
-const _m=new THREE.Matrix4(), _v=new THREE.Vector3(), _a=new THREE.Vector3(), _b=new THREE.Vector3(), _s=new THREE.Vector3(), _y=new THREE.Vector3(0,1,0);
-const JR_=[0.016,0.014,0.0115,0.0098,0.0085, 0.0112,0.0098,0.0088,0.0078, 0.0115,0.01,0.009,0.008, 0.011,0.0095,0.0085,0.0075, 0.0098,0.0085,0.0077,0.007];   // joint radius (m): wrist, thumb 1-4, index 5-8, middle, ring, little
-function poseHand(g,J,on){ g.bones.visible=g.joints.visible=g.palm.visible=on; if(!on) return;
-  for(let j=0;j<21;j++){ const r=JR_[j]; _m.makeScale(r,r,r).setPosition(J[j*3],J[j*3+1],J[j*3+2]); g.joints.setMatrixAt(j,_m); }
-  BONES.forEach(([a,b],i)=>{ _a.set(J[a*3],J[a*3+1],J[a*3+2]); _b.set(J[b*3],J[b*3+1],J[b*3+2]); _v.subVectors(_b,_a); const L=_v.length()||1e-4;
-    const rr=(b-a===4)?0.0085:JR_[a===0?b:a]*0.95; _q.setFromUnitVectors(_y,_v.multiplyScalar(1/L)); _s.set(rr,L,rr); _a.lerp(_b,0.5); _m.compose(_a,_q,_s); g.bones.setMatrixAt(i,_m); });
-  const pp=g.palm.geometry.attributes.position.array; [0,1,2,5,9,13,17].forEach((j,k)=>{ pp[k*3]=J[j*3]; pp[k*3+1]=J[j*3+1]; pp[k*3+2]=J[j*3+2]; }); g.palm.geometry.attributes.position.needsUpdate=true; g.palm.geometry.computeBoundingSphere();
-  g.bones.instanceMatrix.needsUpdate=true; g.joints.instanceMatrix.needsUpdate=true; }
-// --- dexterous hand (Shadow Hand replay where one exists for the segment)
-let ROBOT=null, robotData=null; const RB={R:null,L:null};
-async function robotRig(){ if(ROBOT) return ROBOT; const b=await smallGLB("shadow_hand"); const gl=await new Promise((res,rej)=>new THREE.GLTFLoader().parse(b,"",res,rej));
-  const mk=()=>{ const g=gl.scene.clone(true); g.traverse(o=>{ if(o.isMesh){ if(!o.geometry.attributes.normal)o.geometry.computeVertexNormals();
-    const c=new THREE.Color(o.material.color.r<.2?0x556576:0xc5cfd7);
-    o.material=new THREE.MeshPhongMaterial({color:c,emissive:c.clone().multiplyScalar(.18),specular:0x777777,shininess:32,side:THREE.DoubleSide}); } o.matrixAutoUpdate=false; o.frustumCulled=false; }); g.visible=false; actG.add(g); return g; };
-  RB.R=mk(); RB.L=mk(); return ROBOT=gl; }
-function poseRobot(g,F,names){ if(!g) return false; if(!F){ g.visible=false; return false; } g.visible=true;
-  names.forEach((n,k)=>{ const o=g.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)); if(!o) return; const a=F[k]; o.matrix.set(a[0],a[1],a[2],a[3],a[4],a[5],a[6],a[7],a[8],a[9],a[10],a[11],0,0,0,1); o.matrixWorldNeedsUpdate=true; }); return true; }
-const _q1=new THREE.Quaternion(), _q2=new THREE.Quaternion();
-function headAt(t){ if(!seg) return null; const H=seg.head, f=t*seg.hz, i=Math.max(0,Math.floor(f)), a=H[Math.min(i,H.length-1)], b=H[Math.min(i+1,H.length-1)];
-  if(!a&&!b) return null; if(!a||!b){ const h=a||b; return {p:new THREE.Vector3(h[0],h[1],h[2]),q:new THREE.Quaternion(h[3],h[4],h[5],h[6])}; }
-  const w=f-i; _q1.set(a[3],a[4],a[5],a[6]); _q2.set(b[3],b[4],b[5],b[6]);
-  return {p:new THREE.Vector3(a[0]+(b[0]-a[0])*w,a[1]+(b[1]-a[1])*w,a[2]+(b[2]-a[2])*w),q:_q1.clone().slerp(_q2,w)}; }
-const JL=new Float32Array(63), JR=new Float32Array(63);
-function handAt(k,t,out){ const A=seg[k], f=t*seg.hz, i=Math.max(0,Math.floor(f)), a=A[Math.min(i,A.length-1)], b=A[Math.min(i+1,A.length-1)], w=f-i;
-  const ha=a&&a.length===63, hb=b&&b.length===63; if(!ha&&!hb) return false; const x=ha?a:b, y=hb?b:a; for(let c=0;c<63;c++) out[c]=(x[c]+(y[c]-x[c])*w)/1000; return true; }
-const CV=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),Math.PI);   // OpenCV camera (z forward, y down) -> three camera (looks along -z, y up)
-function setT(t,tick=false){
-  repaint();
-  if(!seg) return; if(touring)setMode("follow");if(Math.abs(T-t)>.4)fInit=false; T=Math.max(0,Math.min(t,seg.dur));if(!tick&&seg.video&&VID.src&&Math.abs(VID.currentTime-T)>.025)VID.currentTime=T;traces();const h=headAt(T);
-  if(h){ AV.head.position.copy(h.p); AV.head.quaternion.copy(h.q); }
-  AV.head.visible=!!h&&$("#oHead").checked&&mode!=="fp";
-  const hs=$("#oHands").checked, robo=handMode==="robot"&&robotData&&hs; let rR=false, rL=false;
-  if(robo){ const i=Math.min(Math.round(T*seg.hz),(robotData.R||[]).length-1); rR=poseRobot(RB.R,robotData.R&&robotData.R[i],robotData.names); rL=poseRobot(RB.L,robotData.L&&robotData.L[i],robotData.names); }
-  else { if(RB.R) RB.R.visible=false; if(RB.L) RB.L.visible=false; }
-  poseHand(AV.L,JL,hs&&!rL&&handAt("L",T,JL)); poseHand(AV.R,JR,hs&&!rR&&handAt("R",T,JR));
-  if(seg.door&&cur&&cur.art){ const s=cur.art.find(x=>x.lk.node===seg.door.node); if(s){ const D=seg.door; if(D.imax==null){ D.imax=D.q.indexOf(Math.max(...D.q)); } let q=0;
-      const tEnd=D.t[D.imax];   // after its widest angle the simulated door is no longer held by the hand; it stays open there (the person keeps working in the cabinet)
-      if(T>=tEnd) q=D.q[D.imax]; else if(T>D.t[0]){ let i=0; while(i<D.imax-1&&D.t[i+1]<T) i++; const w=Math.min(1,(T-D.t[i])/(D.t[i+1]-D.t[i])); q=D.q[i]+(D.q[i+1]-D.q[i])*w; }
-      s.driven=true; s.q=s.goal=Math.max(0,q); artSet(s); $("#doorRead").hidden=false; $("#doorRead").textContent=LANG==="en"?`Hall cabinet door ${Math.round(THREE.MathUtils.radToDeg(s.q))}° · physics replay`:`玄关柜门 ${Math.round(THREE.MathUtils.radToDeg(s.q))}° · 物理重放`; } }
-  else $("#doorRead").hidden=true;
-  toolStep();
-  track.setAttribute("aria-valuenow",T.toFixed(2));track.setAttribute("aria-valuemax",seg.dur);
-  const p=seg.dur?T/seg.dur:0; $("#fill").style.width=(p*100)+"%"; $("#knob").style.left=(p*100)+"%"; $("#time").textContent=`${fmt(T)} / ${fmt(seg.dur)}`;
-  if(h&&mode==="fp"){ cam.position.copy(h.p); cam.quaternion.copy(h.q).multiply(CV); }
-  if(h&&mode==="follow") followTarget(h);
-}
-// small GLBs ship as base64(gzip) text (the artifact host serves no .glb)
-async function smallGLB(n){ const s=atob((await (await fetch(`data/${n}.txt`)).text()).trim()), u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i);
-  return (u[0]===0x1f&&u[1]===0x8b)?new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer():u.buffer; }
-// static props that belong to one segment, plain lit colours
-const propsG=new THREE.Group(); scene.add(propsG); const propCache={};
-async function setProps(f){ propsG.clear(); if(!f) return; try{ if(!propCache[f]){ const b=await smallGLB(f.replace(/\.(glb|txt)$/,"")); const gl=await new Promise((res,rej)=>new THREE.GLTFLoader().parse(b,"",res,rej));
-    gl.scene.traverse(o=>{ if(o.isMesh){ const c=o.material.color.clone(); o.material=new THREE.MeshLambertMaterial({color:c,emissive:c.clone().multiplyScalar(0.35),side:THREE.DoubleSide}); } }); propCache[f]=gl.scene; }
-  propsG.add(propCache[f]); }catch(e){ console.warn("props",e); } }
-// task tool driven by its measured poses (the knife): measured frames only, the last measured pose is held until the next one
-const _P=new THREE.Matrix4(), _Si=new THREE.Matrix4(), _pq=new THREE.Quaternion(), _pp=new THREE.Vector3(), _one=new THREE.Vector3(1,1,1);
-function toolRestore(){boardOrigin.value.set(-1.13,-1.4759,0); if(!cur) return; for(const k in cur.tools) for(const t of cur.tools[k]){ t.n.matrix.copy(t.W0); t.n.matrix.decompose(t.n.position,t.n.quaternion,t.n.scale); t.n.matrixAutoUpdate=true; }
-  if(cur.toolModels) for(const k in cur.toolModels){ const M=cur.toolModels[k]; M.g.matrix.copy(M.S); M.g.matrixWorldNeedsUpdate=true; } }
-// place a tool (textured model if the flat has one, else its baked nodes) at room pose Mpose of its asset frame (S = its static pose)
-function placeTool(key,Mpose){if(key==="task_cutting_board")boardOrigin.value.setFromMatrixPosition(Mpose); if(cur.toolModels&&cur.toolModels[key]){ const M=cur.toolModels[key]; M.g.matrix.copy(Mpose); M.g.matrixWorldNeedsUpdate=true; return; }
-  const L=cur.tools[key]; if(!L) return; const S=seg&&seg.tool&&seg.tool.prefix.split("|")[1]===key?seg.tool.S:(seg.tool2?seg.tool2.S:null); if(!S) return; const Si=new THREE.Matrix4().fromArray(S.flat()).transpose().invert();
-  for(const t of L){ t.n.matrixAutoUpdate=false; t.n.matrix.copy(Mpose).multiply(Si).multiply(t.W0); t.n.matrixWorldNeedsUpdate=true; } }
-function toolStep(){ if(!seg||!seg.tool||!cur) return; const TL=seg.tool, key=TL.prefix.split("|")[1];
-  let i=-1; for(let a=0,b=TL.t.length-1;a<=b;){ const m=(a+b)>>1; if(TL.t[m]<=T){ i=m; a=m+1; } else b=m-1; }
-  if(seg.tool2) placeTool(seg.tool2.prefix.split("|")[1],new THREE.Matrix4().fromArray(seg.tool2.fixed.flat()).transpose());
-  if(i<0){ placeTool(key,new THREE.Matrix4().fromArray(TL.S.flat()).transpose()); return; }
-  const p=TL.pose[i]; _P.compose(_pp.set(p[0],p[1],p[2]),_pq.set(p[3],p[4],p[5],p[6]),_one); placeTool(key,_P.clone()); }
-const fT=new THREE.Vector3(), fP=new THREE.Vector3(); let fInit=false;
-function followTarget(h){ const f=new THREE.Vector3(0,0,1).applyQuaternion(h.q); f.z=0; if(f.lengthSq()<1e-6) f.set(0,1,0); f.normalize();
-  const kitchen=h.p.y<-.55;
-  const tgt=h.p.clone().addScaledVector(f,kitchen?.23:.32);tgt.z=h.p.z-.32;
-  const pos=h.p.clone().addScaledVector(f,-.93);
-  pos.addScaledVector(new THREE.Vector3(-f.y,f.x,0),kitchen?.38:.25);pos.z=h.p.z+.49;
-  if(kitchen){
-    pos.x=THREE.MathUtils.clamp(pos.x,-2.52,-1.57);
-    pos.y=THREE.MathUtils.clamp(pos.y,-1.925,-.55);
-    pos.z=Math.max(.32,pos.z);
-  }
-  if(!fInit){ fT.copy(tgt); fP.copy(pos); fInit=true; } else { fT.lerp(tgt,0.1); fP.lerp(pos,0.06); } cam.position.copy(fP); cam.lookAt(fT); U.near.value=kitchen?.20:Math.max(0,fP.distanceTo(h.p)-.16); }
-function buildPath(){
-  if(AV.path){actG.remove(AV.path); AV.path.children.forEach(o=>{o.geometry.dispose();o.material.dispose()});}
-  AV.path=new THREE.Group();actG.add(AV.path);
-  if(!seg)return;
-  for(const key of ["head","L","R"]){
-    const wrist=key!=="head",scale=wrist?.001:1, xyz=[],times=[];
-    let prev=null;
-    seg[key].forEach((v,i)=>{
-      if(!v||v.length<(wrist?63:7)){prev=null;return;}
-      const p=new THREE.Vector3(v[0],v[1],v[2]).multiplyScalar(scale);
-      if(prev&&p.distanceTo(prev)<(wrist?.32:.45)){
-        xyz.push(...prev.toArray(),...p.toArray()); times.push((i-1)/seg.hz,i/seg.hz);
-      }
-      prev=p;
-    });
-    // Expand each measured interval in screen space. Skip gaps in tracking.
-    const points=[],other=[],clock=[],offset=[];
-    for(let i=0;i<times.length;i+=2){
-      for(const [end,sign] of [[0,-1],[0,1],[1,1],[1,1],[0,1],[1,-1]]){
-        const a=(i+end)*3,b=(i+1-end)*3;
-        points.push(...xyz.slice(a,a+3));other.push(...xyz.slice(b,b+3));
-        clock.push(times[i+end]);offset.push(sign);
-      }
-    }
-    const geo=new THREE.BufferGeometry();
-    for(const [name,values,n] of [["position",points,3],["opposite",other,3],["moment",clock,1],["sideways",offset,1]])geo.setAttribute(name,new THREE.Float32BufferAttribute(values,n));
-    const ink=new THREE.Color(css(key==="L"?"--left":key==="R"?"--right":"--head"));
-    const mat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,depthTest:false,side:THREE.DoubleSide,
-      uniforms:{now:{value:0},ink:{value:ink},base:{value:.1},canvas:screenExtent,width:{value:wrist?1.7:1.18}},
-      vertexShader:`attribute float moment,sideways;attribute vec3 opposite; varying float t;
-      uniform vec2 canvas;uniform float width;
-      void main(){
-        t=moment;
-        vec4 a=projectionMatrix*modelViewMatrix*vec4(position,1.);
-        vec4 b=projectionMatrix*modelViewMatrix*vec4(opposite,1.);
-        vec2 d=normalize((b.xy/b.w-a.xy/a.w)*canvas+vec2(.0001));
-        a.xy+=vec2(-d.y,d.x)*sideways*width*2.*a.w/canvas;
-        gl_Position=(min(a.w,b.w)<.12)?vec4(2.,2.,2.,1.):a;
-      }`,
-      fragmentShader:`varying float t;uniform vec3 ink;uniform float now,base;
-      void main(){float a=smoothstep(-.85,.0,now-t)*(1.-smoothstep(.35,3.2,now-t));
-      gl_FragColor=vec4(ink,mix(base,.94,a));}`});
-    const line=new THREE.Mesh(geo,mat);line.name=key;line.renderOrder=4;AV.path.add(line);
-  }
-  traces();
-}
-function traces(){
-  if(!AV.path)return;
-  AV.path.visible=mode!=="fp"&&mode!=="walk";
-  for(const line of AV.path.children){
-    line.visible=$(line.name==="head"?"#oPath":"#oWrist").checked;
-    line.material.uniforms.now.value=T;
-    line.material.uniforms.base.value=mode==="free"?(line.name==="head"?.38:.13):(line.name==="head"?.105:.027);
-  }
-}
-$("#oPip").onchange=()=>{ $("#pip").hidden=!($("#oPip").checked&&seg&&seg.video); };
-// narrow screens (<= 760 px): the video window lives in the 3D stage (top right), so it never covers the play bar / timeline; tap = larger / smaller, x = hide
-const NARROW=matchMedia("(max-width:760px)");
-function placePip(){ const p=$("#pip"), host=NARROW.matches?$("#stage"):$("#ui"); if(p.parentElement!==host) host.appendChild(p); if(!NARROW.matches) p.classList.remove("big"); }
-placePip(); try{ NARROW.addEventListener("change",placePip); }catch(e){ NARROW.addListener(placePip); }
-$("#pip").addEventListener("click",e=>{ if(NARROW.matches&&e.target.id!=="pipX") $("#pip").classList.toggle("big"); });
-$("#pipX").onclick=e=>{ e.stopPropagation(); $("#oPip").checked=false; $("#pip").hidden=true; };
-for(const id of ["oPath","oWrist","oHands","oHead","oWalls","oPins"]) $("#"+id).onchange=()=>{ applyMode(); if(!touring)setT(T); };
-
-// ---------- timeline ----------
-function drawMarkers(){ const box=$("#mks"); box.innerHTML=""; if(!seg) return;
-  for(const m of seg.markers||[]){ const d=document.createElement("i"); d.className="mk"; d.style.left=(m.t/seg.dur*100)+"%"; d.dataset.l=`${fmt(m.t)} ${tr(m.label)}`; d.dataset.t=m.t; box.appendChild(d);} }
-const track=$("#track"); let drag=false;
-const tFrom=e=>{const r=track.getBoundingClientRect(); return (e.clientX-r.left)/r.width*(seg?seg.dur:0);};
-track.addEventListener("pointerdown",e=>{ if(!seg) return; const mk=e.target.closest(".mk"); if(mk){ setT(+mk.dataset.t); return; } drag=true; track.setPointerCapture(e.pointerId); setT(tFrom(e)); });
-track.addEventListener("pointermove",e=>{ if(drag) setT(tFrom(e)); const mk=e.target.closest(".mk"), tip=$("#mkTip"); if(mk){ tip.hidden=false; tip.textContent=mk.dataset.l; tip.style.left=mk.style.left; } else tip.hidden=true; });
-track.addEventListener("pointerup",()=>drag=false); track.addEventListener("pointerleave",()=>$("#mkTip").hidden=true);
-const setPlay=p=>{ if(p&&touring)setMode("follow");playing=p&&!!seg;if(!playing)VID.pause();else if(seg.video&&VID.src)VID.play().catch(()=>{}); $("#play").textContent=playing?"❚❚":"▶"; };
-$("#play").onclick=()=>{ if(seg&&!playing&&T>=seg.dur-0.05) setT(0); setPlay(!playing); };
-let handMode="human";
-async function setHandMode(m){ handMode=m; $("#hmHuman").setAttribute("aria-pressed",m==="human"); $("#hmRobot").setAttribute("aria-pressed",m==="robot"); if(m==="robot"){ await robotRig(); } setT(T); }
-$("#hmHuman").onclick=()=>setHandMode("human"); $("#hmRobot").onclick=()=>setHandMode("robot");
-const STEP=0.1; $("#back").onclick=()=>{ setPlay(false); setT(T-STEP); }; $("#fwd").onclick=()=>{ setPlay(false); setT(T+STEP); };
-$("#loop").onclick=()=>$("#loop").setAttribute("aria-pressed",$("#loop").getAttribute("aria-pressed")!=="true");
-$("#prev").onclick=()=>{ if(cur&&cur.segs.length) pickSeg((segIdx-1+cur.segs.length)%cur.segs.length,true); };
-$("#next").onclick=()=>{ if(cur&&cur.segs.length) pickSeg((segIdx+1)%cur.segs.length,true); };
-addEventListener("keydown",e=>{ const a=document.activeElement; if(a&&(a.tagName==="SELECT"||(a.tagName==="INPUT"&&a.type!=="checkbox"))) return;
-  if(e.code==="Space"){ e.preventDefault(); $("#play").click(); }
-  else if(e.code==="ArrowLeft"||e.code==="ArrowRight"){ e.preventDefault(); setPlay(false); setT(T+(e.code==="ArrowRight"?1:-1)*(e.shiftKey?5:STEP)); }
-  else if(e.code==="BracketRight"||e.code==="BracketLeft"){ const sp=$("#speed"); sp.selectedIndex=Math.max(0,Math.min(sp.options.length-1,sp.selectedIndex+(e.code==="BracketRight"?1:-1))); }
-  else if(/^Digit[1-4]$/.test(e.code)) setMode(["free","follow","fp","walk"][+e.code.slice(5)-1]);
-  else if(mode==="walk"&&/^Key[WASDQE]$/.test(e.code)){ walk.keys[e.code]=true; e.preventDefault(); } });
-addEventListener("keyup",e=>{ walk.keys[e.code]=false; });
-addEventListener("blur",()=>{ walk.keys={}; });
-document.querySelectorAll("#pad button").forEach(b=>{ const k=b.dataset.k, on=v=>e=>{ e.preventDefault(); walk.keys[k]=v; };
-  b.addEventListener("pointerdown",on(true)); for(const ev of ["pointerup","pointerleave","pointercancel"]) b.addEventListener(ev,on(false)); });
-
-// ---------- modes ----------
-let cur=null, mode="free"; const bb=new THREE.Box3(); const walk={yaw:0,pitch:0,keys:{},eye:1.6,dest:null};
-function home(kind){ if(!cur) return; if(mode!=="free") setMode("free");
-  const w=stage.clientWidth,h=stage.clientHeight,wide=w>760&&!document.body.classList.contains("clean");
-  cam.setViewOffset(w,h,wide?-Math.min(114,w*.105):0,h*.025,w,h);
-  const c=bb.getCenter(new THREE.Vector3()), s=bb.getSize(new THREE.Vector3()), fz=cur.R.floor_z, t=Math.tan(cam.fov*Math.PI/360);
-  if(kind==="top"){ const d=Math.max(s.y/2/t,s.x/2/t/cam.aspect)*1.31+2; ctr.target.set(c.x,c.y,fz); cam.position.set(c.x,c.y-0.001,fz+d); }
-  else { const span=Math.max(s.x,s.y)*Math.max(1,1/cam.aspect); ctr.target.set(c.x,c.y-.65,fz+.93); cam.position.set(c.x+span*.17,c.y-.65-span*.91,fz+.93+span*1.21); } ctr.update(); }
-// clearance at eye height in direction yaw (m), against the room meshes
-const wray=new THREE.Raycaster();
-function clear(p,yaw){ if(!cur) return 9; wray.set(p,new THREE.Vector3(-Math.sin(yaw),Math.cos(yaw),0)); wray.far=6; const h=wray.intersectObject(cur.root,true).find(x=>x.object.material.name!=="glass"); return h?h.distance:6; }
-let touring=false;
-const stops={
- living:[-1.74,5.32,-.125,-.24,1.37,-.78],
- hall:[-1.92,2.32,-.11,.53,1.11,-.5],
- kitchen:[-2.29,-.74,-.058,-1.72,-2.08,-.39],
- sink:[-1.63,-1.51,-.08,-2.85,-1.19,-.64],
- dining:[-.26,.36,-.135,-1.76,2.23,-.84],
- bedroom:[-3.32,6.16,-.09,-4.58,4.12,-.62],
- suite:[-6.03,5.77,-.12,-7.18,4.12,-.7],
- bath:[-3.41,1.82,-.15,-3.14,.29,-.56],
- balcony:[-1.3,5.88,-.1,.35,6.55,-.44]
-};
-function tourUI(){
- actG.visible=!touring;
- $("#pip").hidden=touring||!$("#oPip").checked||!seg?.video;
- $("#trailKey").hidden=touring;document.body.classList.toggle("touring",touring);
- if(!touring)$("#jump").value="";
- if(touring)$("#doorRead").hidden=true;
- repaint();
-}
-function jump(key){
- if(!cur||!stops[key])return;
- setPlay(false);
- setMode("walk");touring=true;
- if(cur.art)for(const part of cur.art)if(part.driven){part.driven=false;movePart(part,0)}$("#jump").value=key;
- const [x,y,z,a,b,c]=stops[key];cam.position.set(x,y,z);
- if(key==="living"){cam.fov=NARROW.matches?79:64;cam.updateProjectionMatrix();}
- walk.yaw=Math.atan2(x-a,b-y);walk.pitch=Math.atan2(c-z,Math.hypot(b-y,a-x));walk.dest=null;
- applyWalk();tourUI();window.scrollTo(0,0);
-}
-$("#jump").onchange=e=>{if(e.target.value)jump(e.target.value);else setMode("follow")};
-function focusUI(on){
- document.body.classList.toggle("clean",on);const title=tr(on?"显示界面 (H)":"隐藏界面 (H)");
- $("#focus").title=title;$("#focus").setAttribute("aria-label",title);
- if(on)window.scrollTo(0,0);repaint();
-}
-$("#focus").onclick=()=>focusUI(!document.body.classList.contains("clean"));
-addEventListener("keydown",e=>{if(e.code==="KeyH")$("#focus").click();if(e.key==="Escape"){focusUI(false);$("#viewPop").hidden=$("#aboutPop").hidden=true}});
-function startWalk(){
-  const fz=cur?cur.R.floor_z:0, h=seg?headAt(T):null; let p=h?h.p.clone():bb.getCenter(new THREE.Vector3()); p.z=fz+walk.eye;
-  if(h&&h.p.y<-.55){
-    cam.position.set(-2.20,-.64,fz+walk.eye);
-    walk.yaw=-2.81;walk.pitch=-.305;walk.dest=null;applyWalk();return;
-  }
-  let yaw=null;
-  if(h){ for(let dt=1;dt<=4&&yaw===null;dt++){ const h2=headAt(Math.min(seg.dur,T+dt)); if(h2&&Math.hypot(h2.p.x-h.p.x,h2.p.y-h.p.y)>0.25) yaw=Math.atan2(-(h2.p.x-h.p.x),h2.p.y-h.p.y); }
-    if(yaw===null){ const f=new THREE.Vector3(0,0,1).applyQuaternion(h.q); yaw=Math.atan2(-f.x,f.y); } }
-  if(yaw===null) yaw=0;
-  if(clear(p,yaw)<1.0){ let best=yaw, bd=0; for(let k=0;k<16;k++){ const y=yaw+k*Math.PI/8, d=clear(p,y); if(d>bd){ bd=d; best=y; } } yaw=best; }
-  const back=clear(p,yaw+Math.PI); if(back<0.35) p.add(new THREE.Vector3(-Math.sin(yaw),Math.cos(yaw),0).multiplyScalar(0.35-back));   // step off a wall behind
-  cam.position.copy(p); walk.yaw=yaw; walk.pitch=-0.12; walk.dest=null; applyWalk(); }
-function applyWalk(){ cam.quaternion.setFromEuler(new THREE.Euler(Math.PI/2+walk.pitch,0,walk.yaw,"ZXY")); }
-function setMode(m){
-  if(m==="walk"&&!cur)return;
-  const prev=mode, wasTour=touring; mode=m;touring=false;tourUI(); document.querySelectorAll("#modes button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.m===m));
-  cam.clearViewOffset();ctr.enabled=m==="free"; fInit=false; U.near.value=0;
-  cam.fov=m==="fp"?(seg?seg.fov:90):m==="walk"?66:m==="follow"?59:50; cam.updateProjectionMatrix();
-  if(m==="walk") startWalk();
-  $("#pad").hidden=m!=="walk"; if(m==="walk") renderer.domElement.focus({preventScroll:true});
-  if(m==="free"&&prev!=="free"&&cur){ const h=seg?headAt(T):null; if(h){ ctr.target.set(h.p.x,h.p.y,cur.R.floor_z+0.8); cam.position.set(h.p.x+0.8,h.p.y-2.8,h.p.z+2.6); ctr.update(); } }
-  if(m==="free"&&wasTour)home("obl");applyMode(); setT(T);
-  hint(); }
-function hint(){ const m=mode, en=LANG==="en";
-  $("#hint").textContent={
-    walk:en?"Drag to look · WASD to walk · Q / E to turn · Click a door":"拖动查看 · WASD 走动 · Q / E 转向 · 点门开关",
-    fp:en?"Recorded head pose · Space to play":"实录头部位姿 · 空格播放",
-    follow:en?"Space to play · ← → to step · Click a door":"空格播放 · ← → 逐帧 · 点门开关",
-    free:en?"Drag to orbit · Right-drag to pan · Scroll to zoom · Click a door":"拖动旋转 · 右键平移 · 滚轮缩放 · 点门开关"
-  }[m]; }
-// inside views a dark clear colour, so hairline gaps between meshes do not flash white
-function applyMode(){ const over=mode==="free"; scene.background=new THREE.Color(over?css("--scene"):"#3b3833"); U.hide.value=over&&$("#oWalls").checked?1:0; if(cur) for(const c of cur.ceil) c.visible=!over; }
-document.querySelectorAll("#modes button").forEach(b=>b.onclick=()=>{if(b.dataset.m!=="walk"||mode!=="walk")setMode(b.dataset.m)});
-const setTheme=d=>{ document.documentElement.setAttribute("data-theme",d?"dark":"light"); $("#tTheme").textContent=tr(d?"浅色":"深色"); try{ localStorage.setItem("hv_theme",d?"dark":"light"); }catch(e){} };
-try{ if(localStorage.getItem("hv_theme")==="dark") setTheme(true); }catch(e){}
-function setLang(l){ LANG=l; try{ localStorage.setItem("hv_lang",l); }catch(e){} applyStatic(); hint(); if(cur){ caption(cur.R); listSegs(cur); document.querySelectorAll(".seg").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.k===segIdx)); buildPins(); about(); if(seg){ $("#segTag").textContent=tr(seg.task_cn); drawMarkers(); } }
-  $("#flats").innerHTML=flatsHTML(); bindFlats(); if(cur) document.querySelectorAll("#flats button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.r===cur.R.id)); $("#tTheme").textContent=tr(document.documentElement.getAttribute("data-theme")==="dark"?"浅色":"深色"); }
-$("#tLang").onclick=()=>{setLang(LANG==="en"?"zh":"en");if(seg&&!touring)setT(T)};
-$("#tTheme").onclick=()=>setTheme(document.documentElement.getAttribute("data-theme")!=="dark");
-$("#tTop").onclick=()=>home("top"); $("#tObl").onclick=()=>home("obl");
-const zoom=f=>{ if(mode!=="free"){cam.fov=THREE.MathUtils.clamp(cam.fov*f,28,108);cam.updateProjectionMatrix();return;} const d=cam.position.clone().sub(ctr.target).multiplyScalar(f); cam.position.copy(ctr.target).add(d); ctr.update(); };
-$("#tIn").onclick=()=>zoom(0.8); $("#tOut").onclick=()=>zoom(1.25);
-for(const [b,p] of [["#tView","#viewPop"],["#tAbout","#aboutPop"]]) $(b).onclick=e=>{ e.stopPropagation(); const open=$(p).hidden; $("#viewPop").hidden=$("#aboutPop").hidden=true; $(p).hidden=!open;
-  $("#tView").setAttribute("aria-expanded",!$("#viewPop").hidden); $("#tAbout").setAttribute("aria-expanded",!$("#aboutPop").hidden); };
-document.addEventListener("pointerdown",e=>{ if(!e.target.closest(".pop")&&!e.target.closest("#tView")&&!e.target.closest("#tAbout")) $("#viewPop").hidden=$("#aboutPop").hidden=true; });
-
-// pointer: walk look, click a part to open / close, click the floor to walk there
-let down=null; const ray=new THREE.Raycaster();
-const shown=o=>{for(;o;o=o.parent) if(!o.visible) return false; return true;};
-renderer.domElement.addEventListener("pointercancel",()=>down=null);renderer.domElement.addEventListener("pointerdown",e=>{renderer.domElement.setPointerCapture(e.pointerId);down={x:e.clientX,y:e.clientY,yaw:walk.yaw,pitch:walk.pitch};});
-renderer.domElement.addEventListener("pointermove",e=>{ if(!down||mode!=="walk") return; walk.yaw=down.yaw+(e.clientX-down.x)*0.005; walk.pitch=Math.max(-1.3,Math.min(1.3,down.pitch+(e.clientY-down.y)*0.005)); applyWalk(); });
-function hiddenWall(h){
- const p=h.point,z=p.z-cur.R.floor_z;
- if(U.near.value>0&&p.distanceTo(cam.position)<U.near.value&&z>.08&&(cam.position.y>-.3||h.object.userData.shell===3||p.distanceTo(cam.position)<.30))return true;
- if(!U.hide.value||!h.face||z<=.12)return false;
- const dir=cam.position.clone().sub(ctr.target);dir.z=0;const dist=dir.length(),near=dir.normalize().dot(p.clone().sub(ctr.target));
- if(z>1.1&&near>-.4&&dist>.1)return true;
- const n=h.face.normal.clone().transformDirection(h.object.matrixWorld);
- return h.object.userData.shell===3&&Math.abs(n.z)<.3&&(near>0||n.dot(ray.ray.direction)>0);
-}
-renderer.domElement.addEventListener("pointerup",e=>{ const d=down; down=null; if(e.button!==0||!d||Math.hypot(e.clientX-d.x,e.clientY-d.y)>5||!cur) return;
-  const r=renderer.domElement.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1),cam);
-  const hit=ray.intersectObject(cur.root,true).find(h=>shown(h.object)&&(h.object.userData.part||h.object.material.name!=="glass")&&!hiddenWall(h)); if(!hit) return;
-  const s=hit.object.userData.part;
-  if(s&&mode!=="fp"){ if(s.driven){ flash("这扇柜门正按录制的动作播放"); return; } movePart(s,s.goal>s.lk.hi/2?0:s.lk.hi); flash(LANG==="en"?`${tr(s.lk.unit_cn)} · ${tr(s.lk.part_cn)}: ${s.goal?"open":"closed"}`:`${s.lk.unit_cn} · ${s.lk.part_cn}：${s.goal?"打开":"关上"}`); return; }
-  if(mode==="walk"&&hit.point.z<cur.R.floor_z+0.3) walk.dest=new THREE.Vector3(hit.point.x,hit.point.y,cur.R.floor_z+walk.eye); });
-function walkStep(dt){ if(mode!=="walk") return; const K=walk.keys, f=(K.KeyW?1:0)-(K.KeyS?1:0), s=(K.KeyD?1:0)-(K.KeyA?1:0), turn=(K.KeyQ?1:0)-(K.KeyE?1:0);
-  if(turn){ walk.yaw+=turn*1.6*dt; applyWalk(); }
-  const fw=new THREE.Vector3(-Math.sin(walk.yaw),Math.cos(walk.yaw),0), rt=new THREE.Vector3(Math.cos(walk.yaw),Math.sin(walk.yaw),0);
-  if(f||s){ walk.dest=null; cam.position.addScaledVector(fw,f*1.4*dt).addScaledVector(rt,s*1.4*dt); }
-  if(walk.dest){ const d=walk.dest.clone().sub(cam.position), L=d.length(); if(L<0.03) walk.dest=null; else cam.position.addScaledVector(d,Math.min(1,2.2*dt/L*Math.max(.4,Math.min(1.5,L)))); } }
-renderer.domElement.addEventListener("wheel",e=>{ if(mode!=="walk") return; e.preventDefault(); cam.position.addScaledVector(new THREE.Vector3(-Math.sin(walk.yaw),Math.cos(walk.yaw),0),-e.deltaY*0.002); },{passive:false});
-
-// ---------- axis gizmo + room name pins ----------
-const gz=$("#gizmo").getContext("2d"), _inv=new THREE.Quaternion();
-function drawGizmo(){ const W=84,c=W/2; gz.clearRect(0,0,W,W); _inv.copy(cam.quaternion).invert();
-  const ax=[[1,0,0,"#e5484d","x"],[0,1,0,"#30a46c","y"],[0,0,1,"#3e63dd","z"]].map(([x,y,z,col,n])=>({v:new THREE.Vector3(x,y,z).applyQuaternion(_inv),col,n})).sort((a,b)=>a.v.z-b.v.z);
-  for(const a of ax){ gz.strokeStyle=a.col; gz.lineWidth=4; gz.lineCap="round"; gz.beginPath(); gz.moveTo(c,c); gz.lineTo(c+a.v.x*26,c-a.v.y*26); gz.stroke(); gz.fillStyle=a.col; gz.font="bold 15px system-ui"; gz.fillText(a.n,c+a.v.x*34-4,c-a.v.y*34+5); } }
-let pinEls=[];
-function buildPins(){ const box=$("#pins"); box.innerHTML=""; pinEls=[]; if(!cur||!cur.R.labels) return;
-  for(const l of cur.R.labels){ const e=document.createElement("span"); e.textContent=tr(l.n); box.appendChild(e); pinEls.push({e,p:new THREE.Vector3(l.x,l.y,cur.R.floor_z+1.1)}); } }
-const _p=new THREE.Vector3();
-function drawPins(){ const on=$("#oPins").checked&&mode==="free"; const r=renderer.domElement.getBoundingClientRect();
-  for(const {e,p} of pinEls){ if(!on){ e.hidden=true; continue; } _p.copy(p).project(cam); const x=(_p.x+1)/2*r.width, y=(1-_p.y)/2*r.height, vis=_p.z<1&&x>40&&x<r.width-40&&y>34&&y<r.height-8; e.hidden=!vis; if(vis){ e.style.left=x+"px"; e.style.top=y+"px"; } } }
-
-// ---------- flat + segment selection ----------
-let segIdx=0,pickRevision=0;
-function listSegs(room){ $("#segs").innerHTML=room.segs.length?room.segs.map(s=>`<button class="seg" title="${LANG==="en"?"Video offset":"视频起点"} ${fmt(s.t_clip)}" data-k="${s.k}"><span class="th"${s.thumb?` style="background-image:url(${s.thumb})"`:""}></span><span><b>${tr(s.task_cn)}</b><small>${fmt(s.dur)}</small></span></button>`).join(""):`<p class="cap" style="display:block">${tr("这套房还没有配好的片段。")}</p>`;
-  document.querySelectorAll(".seg").forEach(b=>b.onclick=()=>pickSeg(+b.dataset.k,true)); }
-async function pickSeg(k,autoplay){
-  if(!cur||!cur.segs[k]) return; const rev=++pickRevision;if(autoplay&&mode==="walk")setMode("follow");if(autoplay&&NARROW.matches)window.scrollTo(0,0);setPlay(false);segIdx=k; const meta=cur.segs[k]; document.querySelectorAll(".seg").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.k===k));
-  if(!meta.data){ say(tr("加载片段…")); try{ meta.data=await getJSON(meta.file); }catch(e){ say(tr("片段加载失败")); return; } say(""); }
-  if(rev!==pickRevision||cur.segs[segIdx]!==meta) return; artReset(); toolRestore(); seg=meta.data;
-  robotData=null; if(meta.robot){ try{ meta.robotData=meta.robotData||await getJSON(meta.robot); if(rev!==pickRevision)return;robotData=meta.robotData; if(handMode==="robot") await robotRig(); }catch(e){ robotData=null; } }
-  if(rev!==pickRevision||cur.segs[segIdx]!==meta)return;await setProps(seg.props); if(rev!==pickRevision||cur.segs[segIdx]!==meta)return;setVideo(meta.video?`data/${meta.video}`:null); if(meta.video) seg.video=meta.video; $("#segTag").textContent=tr(seg.task_cn); buildPath(); drawMarkers(); fInit=false; setT(0);
-  if(mode==="fp"){ cam.fov=seg.fov; cam.updateProjectionMatrix(); } about(); setPlay(!!autoplay); }
-function caption(R){ const en=LANG==="en"; $("#cap").innerHTML=`<dt>${tr("版本")}</dt><dd>${en&&R.version_en?R.version_en:R.version}</dd><dt>${tr("仿真")}</dt><dd>${en&&R.sim_en?R.sim_en:R.sim}</dd>${R.extra?`<dt>${tr("说明")}</dt><dd>${R.extra}</dd>`:""}`; }
-function about(){ if(!cur) return; const R=cur.R, s=cur.segs[segIdx], r=s&&s.reg, en=LANG==="en", pub=!!window.PUBLIC;
-  const tris=Math.round((R.tris||0)/1e4), fov=s?s.fov:"—";
-  const regZ=r&&!pub?`这段视频 ${(r.registered_frac*100).toFixed(0)}% 的时间定位上了，匹配内点中位数 ${r.inliers_median}。`:"", regE=r&&!pub?` In this recording ${(r.registered_frac*100).toFixed(0)}% of the time is registered (median ${r.inliers_median} matched points).`:"";
-  const toolZ=seg&&seg.tool?"这段里的刀：测到的帧上用测量的位姿，没测到的帧跟着右手走（握法取最近一个测到的帧），不另外编动作。":"", toolE=seg&&seg.tool?" In this segment the knife uses its measured pose where one exists; on other frames it moves rigidly with the right hand (grip taken from the nearest measured frame). No motion is invented.":"";
-  const dzZ=seg&&seg.dz?`这段的头、手和刀整体抬高 ${(seg.dz*100).toFixed(1)} cm：测到的刀刃在切下最低点时比案板面低这么多，抬高后刚好落在案板上。`:"", dzE=seg&&seg.dz?` In this segment head, hands and knife are raised by ${(seg.dz*100).toFixed(1)} cm: at the bottom of the strokes the measured blade was that far below the board top.`:"";
-  const doorZ=s&&s.door?"这段里柜门的角度是物理仿真重放：仿真手跟着录到的手腕去拉柜门，开到最大角度后门停在那里；门角度不是测出来的。":"", doorE=s&&s.door?" In this segment the door angle is a physics replay: a simulated hand follows the recorded wrist and pulls the door; after its widest angle the door stays there. The door angle is not measured.":"";
-  $("#aboutPop").innerHTML=en?`<h3>What is measured, what is rebuilt</h3>
-  <p><b>Head (measured)</b>: the camera pose from the headset's stereo cameras and IMU, placed in the room by matching against the room scan.${regE} First person uses the recorded camera's field of view (${fov}°).</p>
-  <p><b>Hands (measured)</b>: 21 joints per hand estimated from the stereo video, placed in the room with the head pose of the same moment; drawn as joints and bones.</p>
-  <p><b>Room (rebuilt)</b>: rebuilt from a scan and reference images. Indirect light is baked, and reflections come from a local view of the room. The mesh contains about ${tris*10} k triangles here.</p>
-  <p><b>Estimated</b>: ${R.art?"masses of the movable objects (material × volume, not weighed); door and drawer opening limits from collision checks.":"door states as in the daytime photos."}${toolE}${dzE}${doorE}</p>
-  <p>${s&&s.video?"The small video and the picture in the head-camera frustum are the head camera's own recording (left eye, rectified), with faces and legible notices pixelated; everything else is rendered.":"The scene is rendered in 3D."}</p>`
-  :`<h3>哪些是测的，哪些是建的</h3>
-  <p><b>头部（测量）</b>：头显的双目相机 + IMU 算出相机位姿，再和房间扫描做特征匹配，放进房间坐标系。${regZ}第一人称视角用录制时相机的视场角（${fov}°）。</p>
-  <p><b>双手（测量）</b>：从双目画面估计的每只手 21 个关节，按同一时刻的头部位姿放进房间，画成关节和骨段。</p>
-  <p><b>房间（重建）</b>：按扫描视频和照片建模，使用烘焙光照和实时环境反射，约 ${tris} 万个三角形。</p>
-  <p><b>估计的</b>：${R.art?"可动物体的质量按材料 × 体积估算，没有称；门和柜门的开合上限来自碰撞检查。":"门的开关状态按白天的照片定。"}${toolZ}${dzZ}${doorZ}</p>
-  <p>${s&&s.video?"视频小窗和头部视锥里的画面是头显自己录的（左眼，已校正），人脸和看得清的告示都打了马赛克；其余全部是渲染。":"页面上没有真实视频画面，全部是渲染。"}</p>`; $("#aboutPop").innerHTML+=`<hr><p>${en?PUBLIC.foot_en:PUBLIC.foot_zh}</p>`; }
-async function setFlat(id){
-  const R=ROOMS.find(r=>r.id===id); if(!R||!R.ready) return; if(location.hash&&!location.hash.startsWith("#r"+id)) history.replaceState(null,"","#r"+id);
-  document.querySelectorAll("#flats button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.r===id)); caption(R); setPlay(false);
-  let room; try{ room=await loadRoom(R); }catch(e){ console.error(e); say(`${id} 加载失败：${e.message}`); return; }
-  if(location.hash&&!location.hash.startsWith("#r"+id)) return;
-  if(cur){ artReset(); toolRestore(); scene.remove(cur.root); } cur=room; scene.add(room.root); U.floor.value=R.floor_z;
-  bb.makeEmpty(); room.root.traverse(o=>{ if(o.isMesh&&!/_ceil$/.test(o.name)&&!(o.parent&&/_ceil$/.test(o.parent.name))) bb.expandByObject(o); });
-  $("#artBox").hidden=!room.art; buildPins(); listSegs(room); seg=null; buildPath(); drawMarkers();
-  if(mode!=="free") setMode("free"); home(SMALL?"top":"obl"); applyMode(); say("");
-  if(room.segs.length) await pickSeg(0,false); else { $("#segTag").textContent=""; poseHand(AV.L,JL,false); poseHand(AV.R,JR,false); AV.head.visible=false; about(); }
-  setTimeout(()=>{sharpen(room.M);repaint()},200); }
-function flatsHTML(){ return ROOMS.map(r=>`<button data-r="${r.id}" ${r.ready?"":"disabled"}>${LANG==="en"&&r.label_en?r.label_en:(r.label||r.id)}<small>${r.ready?(r.n_segs?r.n_segs+(LANG==="en"?" segments":" 段"):tr("房间")):tr("制作中")}</small></button>`).join(""); }
-function bindFlats(){ document.querySelectorAll("#flats button").forEach(b=>b.onclick=()=>setFlat(b.dataset.r)); }
-$("#flats").innerHTML=flatsHTML(); bindFlats(); applyStatic(); $("#tTheme").textContent=tr(document.documentElement.getAttribute("data-theme")==="dark"?"浅色":"深色");
-
-// ---------- loop ----------
-let last=performance.now();
-
-function repaint(){dirty=true}
-for(const ev of ["click","input","change","keydown","resize","pointerup","wheel"])addEventListener(ev,repaint,{passive:true});
-VID.addEventListener("seeked",repaint);VID.addEventListener("loadeddata",repaint);
-renderer.setAnimationLoop(()=>{ const t=performance.now(), dt=Math.min(.18,(t-last)/1000); last=t;
-  if(playing&&seg){ const speed=+$("#speed").value;
-    const clocked=seg.video&&!VID.paused&&!VID.error;
-    let n=clocked?(VID.seeking||VID.readyState<2?T:VID.currentTime):T+dt*speed; if(n>=seg.dur||(VID.ended&&seg.video)){ if($("#loop").getAttribute("aria-pressed")==="true"){ n=0;if(seg.video)VID.currentTime=0;artReset(); } else { n=seg.dur; setPlay(false); } } setT(n,true); }
-  syncVideo(); artStep(); walkStep(dt); if(ctr.enabled){ ctr.update(); U.center.value.copy(ctr.target); } U.cam.value.copy(cam.position);
-  const key=[...cam.position.toArray(),...cam.quaternion.toArray(),cam.fov,cam.aspect,T,segIdx,mode,!!cur,handMode,...(cur?.art?.map(s=>s.q)||[])].join("/");
-  if(!cur||!seg)return;
-  if(!dirty && key===stamp && !playing && !wasPlaying)return;
-  stamp=key;dirty=false;wasPlaying=playing;dirtyAt=t;
-  reflectRoom(cur);floorPass(); renderer.render(scene,cam);drawGizmo();drawPins();if(!document.body.classList.contains("ready"))document.body.classList.add("ready"); });
-const hm=location.hash.match(/^#r([a-z]+)(?:-(free|follow|fp|walk))?(?:-s(\d+))?(?:-t(\d+))?(-open)?/)||[], first=hm[1];   // -open: every door and drawer open   // e.g. #rsample-fp-s1-t12 = flat, mode, segment, second
-const start=ROOMS.find(r=>r.id===first&&r.ready)||ROOMS.find(r=>r.ready);
-window.__viewer={cam,ctr,jump,pickSeg,setHandMode,room:()=>cur,renderer,setMode:m=>setMode(m),setT:t=>setT(t)};   // for scripted screenshots
-setMode("free");
-if(start){ await setFlat(start.id);
-  if(hm[3]) await pickSeg(+hm[3],false); if(hm[4]) setT(+hm[4]); if(hm[2]&&hm[2]!=="free") setMode(hm[2]);
-  if(hm[5]&&cur&&cur.art) for(const s of cur.art){ if(!s.driven){ s.q=s.goal=s.lk.hi; artSet(s); } }
-  if(!hm[2]&&!hm[3]&&!hm[4]&&start.opening&&seg){   // opening view: the chopping segment, both hands together and low over the board
-    let best=0; for(let i=20;i<seg.head.length;i++){ const L=seg.L[i], R=seg.R[i], h=seg.head[i]; if(!(L&&L.length&&R&&R.length&&h)) continue;
-      const d=Math.hypot(L[0]-R[0],L[1]-R[1],L[2]-R[2])/1000, low=h[2]-(L[2]+R[2])/2000; if(d<0.32&&low>0.35){ best=i/seg.hz; break; } }
-    setT(best);setMode("follow");if(!first)jump("living"); } }
-else say(tr("房间还在处理，稍后再来"));
-})().catch(e=>{console.error(e); document.querySelector("#status").textContent="出错了："+e.message;});
+document.querySelectorAll('.pcmp').forEach(c=>{const r=c.querySelector('input'),l=c.querySelector('.tag.left'),t=c.querySelector('.tag.right');
+  r.addEventListener('input',()=>{const v=+r.value;c.style.setProperty('--split',v+'%');l.hidden=v<25;t.hidden=v>75;r.setAttribute('aria-valuetext',v+'% photo');});});
 </script>
-
+<script type="importmap">{"imports":{"three":"./lib/three/three.module.js"}}</script>
+<script type="module">
+import * as THREE from "three";
+import {GLTFLoader} from "./lib/three/GLTFLoader.js";
+import {OrbitControls} from "./lib/three/OrbitControls.js";
+{
+  let R=null,scene,cam,ctl,cur=null,host=null,raf=0,last=0;const cache={},loader=new GLTFLoader();
+  function init(box){
+    R=new THREE.WebGLRenderer({antialias:true,alpha:true});R.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
+    R.outputEncoding=THREE.sRGBEncoding;R.toneMapping=THREE.ACESFilmicToneMapping;R.toneMappingExposure=1.05;
+    scene=new THREE.Scene();cam=new THREE.PerspectiveCamera(30,1.16,0.01,50);
+    scene.add(new THREE.HemisphereLight(0xffffff,0xb8bcc4,1.05));
+    const d=new THREE.DirectionalLight(0xffffff,1.3);d.position.set(2,4,3);scene.add(d);
+    const d2=new THREE.DirectionalLight(0xffffff,0.45);d2.position.set(-3,1,-2);scene.add(d2);
+    ctl=new OrbitControls(cam,R.domElement);ctl.enableDamping=true;ctl.enablePan=false;ctl.autoRotate=!matchMedia('(prefers-reduced-motion: reduce)').matches;ctl.autoRotateSpeed=1.6;
+    ctl.addEventListener('start',()=>{ctl.autoRotate=false;});
+    new ResizeObserver(()=>size()).observe(box);
+    const loop=t=>{raf=requestAnimationFrame(loop);ctl.update();R.render(scene,cam);};loop();
+  }
+  function size(){if(!host)return;const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}
+  function frame(obj){
+    const b=new THREE.Box3().setFromObject(obj),c=b.getCenter(new THREE.Vector3()),sz=b.getSize(new THREE.Vector3());
+    obj.position.sub(c);const r=sz.length()/2;
+    const dist=r/Math.sin(THREE.MathUtils.degToRad(cam.fov/2))*0.95;
+    cam.position.set(dist*0.55,dist*0.55,dist*0.62);cam.near=dist/100;cam.far=dist*10;cam.updateProjectionMatrix();ctl.target.set(0,0,0);ctl.autoRotate=!matchMedia('(prefers-reduced-motion: reduce)').matches;ctl.update();
+  }
+  window.toolView3d=function(box,name){
+    if(!R)init(box);
+    if(host!==box){host=box;box.innerHTML='';box.appendChild(R.domElement);size();}
+    let ld=box.querySelector('.ld');if(!ld){ld=document.createElement('div');ld.className='ld';box.appendChild(ld);}
+    ld.textContent='Loading…';
+    const show=g=>{if(cur)scene.remove(cur);cur=g;scene.add(g);frame(g);ld.textContent='';};
+    if(cache[name]){show(cache[name]);return;}
+    loader.load('media/models/'+name+'.glb',gl=>{const root=new THREE.Group();const m=gl.scene;m.rotation.x=-Math.PI/2;root.add(m);
+      m.traverse(o=>{if(o.isMesh&&o.material){o.material.side=THREE.DoubleSide;}});cache[name]=root;show(root);},undefined,()=>{ld.textContent='Model failed to load';});
+  };
+  const pressed=document.querySelector('.tool-strip button[aria-pressed="true"]');
+  const box=document.querySelector('.specimens .m3d');if(pressed&&box)window.toolView3d(box,pressed.textContent.trim().toLowerCase());
+}
+</script>
+</body>
 </html>
