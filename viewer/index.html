@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>HomeEgo-1K</title>
-<link rel="preload" href="data/room/preview.jpg" as="image" fetchpriority="high">
+<link rel="preload" href="data/room/preview.jpg?v=2" as="image" fetchpriority="high">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%2312684f'/%3E%3Cpath d='M6 10L16 5L26 10V22L16 27L6 22ZM6 10L16 16L26 10M16 16V27' stroke='white' stroke-width='2' fill='none'/%3E%3C/svg%3E">
 <meta name="description" content="Walk through Sample flat in 3D and replay seven chores with synchronized head-camera video, hand tracking and interactive doors.">
 <style>
@@ -222,7 +222,7 @@ body.clean #stage{height:100dvh}
 #viewPop,#aboutPop{width:auto;max-height:72svh;overflow:auto}
 body.clean #tools{position:fixed;top:8px;right:8px;left:auto;bottom:auto;border-radius:9px}
 }
-body:not(.ready) #stage{background:var(--scene) url(data/room/preview.jpg) center center/cover no-repeat}
+body:not(.ready) #stage{background:var(--scene) url(data/room/preview.jpg?v=2) center center/cover no-repeat}
 body:not(.ready) #stage>*,
 body:not(.ready) #ui>:not(#status):not(#prog){visibility:hidden}
 body:not(.ready) #status,body:not(.ready) #prog{position:fixed;left:50%;top:auto;bottom:14%;transform:translateX(-50%);max-width:none;white-space:nowrap}
@@ -362,35 +362,64 @@ const ANISO=renderer.capabilities.getMaxAnisotropy();
 const boardOrigin={value:new THREE.Vector3(-1.13,-1.4759,0)};
 const U={hide:{value:0},floor:{value:0},center:{value:new THREE.Vector3()},cam:{value:new THREE.Vector3()},near:{value:0}};
 const env={map:{value:null},pos:{value:new THREE.Vector3()},lo:{value:new THREE.Vector3()},hi:{value:new THREE.Vector3()},ready:{value:0}};
-// A short reflected view supplies coherent highlights on polished floor tiles.
-const floorRT=new THREE.WebGLRenderTarget(640,384,{minFilter:THREE.LinearMipmapLinearFilter,generateMipmaps:true});
-const mirrorCam=new THREE.PerspectiveCamera(),dir=new THREE.Vector3();
-const flat={tex:{value:null},pose:{value:new THREE.Matrix4()},on:{value:0},contact:{value:null}};
-function floorPass(){
- flat.on.value=0;
- if(!cur||SMALL||mode!=="walk"||cam.position.z<cur.R.floor_z+.1)return;
- const floor=cur.R.floor_z;
+// Reflect the complete camera basis (including roll) across the selected plane.
+// The extra horizontal reversal keeps the reflected camera right handed.
+const mirrorCam=new THREE.PerspectiveCamera(), mirrorBasis=new THREE.Matrix4();
+const clipPlane={value:new THREE.Vector4()}, display={value:null}, grain={value:null};
+const reflectionTarget=(w,h)=>new THREE.WebGLRenderTarget(w,h,{minFilter:THREE.LinearMipmapLinearFilter,generateMipmaps:true});
+const flat={tex:{value:null},pose:{value:new THREE.Matrix4()},on:{value:0},contact:{value:null},
+ height:{value:0},mirror:{value:null},wallVP:{value:new THREE.Matrix4()},hasWall:{value:0}};
+const floorRT=reflectionTarget(640,384),wallRT=reflectionTarget(896,512);
+if(renderer.capabilities.isWebGL2)wallRT.samples=2;
+function reflectedView(rt,vp,x,y,z,d){
+ const n=new THREE.Vector3(x,y,z);
  mirrorCam.copy(cam);
- mirrorCam.position.z=2*floor-cam.position.z;
- cam.getWorldDirection(dir);dir.z*=-1;
- mirrorCam.up.set(0,0,-1);mirrorCam.lookAt(dir.add(mirrorCam.position));mirrorCam.updateMatrixWorld();
- flat.pose.value.multiplyMatrices(mirrorCam.projectionMatrix,mirrorCam.matrixWorldInverse);
- const av=actG.visible,prop=propsG.visible;
- actG.visible=propsG.visible=false;
- flat.tex.value=null;flat.on.value=-1;
- renderer.setRenderTarget(floorRT);renderer.render(scene,mirrorCam);renderer.setRenderTarget(null);
+ mirrorCam.position.addScaledVector(n,2*(d-n.dot(cam.position)));
+ mirrorBasis.makeRotationFromQuaternion(cam.quaternion);
+ const axis=new THREE.Vector3();
+ for(let i=0;i<3;i++){
+  axis.setFromMatrixColumn(mirrorBasis,i).reflect(n);
+  if(i===0)axis.negate();
+  mirrorBasis.elements.splice(4*i,3,axis.x,axis.y,axis.z);
+ }
+ mirrorCam.quaternion.setFromRotationMatrix(mirrorBasis);
+ mirrorCam.projectionMatrix.elements[8]*=-1;
+ mirrorCam.updateMatrixWorld();
+ vp.value.multiplyMatrices(mirrorCam.projectionMatrix,mirrorCam.matrixWorldInverse);
+ clipPlane.value.set(x,y,z,-d);
+ renderer.setRenderTarget(rt);renderer.render(scene,mirrorCam);renderer.setRenderTarget(null);
+}
+function floorPass(){
+ flat.on.value=flat.hasWall.value=0;
+ if(!cur||SMALL||mode==="free"||cam.position.z<cur.R.floor_z+.1)return;
+ const {x,y,z}=cam.position;
+ const kitchen=y<-.36&&x> -3.15;
+ const bath=y<2.1&&y>-.36&&((x< -2.5&&x> -4.23)||(x< -6.6&&x> -8.38));
+ const h=kitchen&&z>-.65?-.755:cur.R.floor_z;
+ const av=actG.visible,prop=propsG.visible,near=U.near.value;
+ actG.visible=propsG.visible=false;U.near.value=0;
+ flat.tex.value=flat.mirror.value=null;flat.on.value=-1;
+ flat.height.value=h;
+ reflectedView(floorRT,flat.pose,0,0,1,h);
+ if(bath&&mode!=="follow"){
+  if(x< -6)reflectedView(wallRT,flat.wallVP,.997972,.063661,0,-7.964);
+  else reflectedView(wallRT,flat.wallVP,-.997972,-.063661,0,2.606);
+  flat.mirror.value=wallRT.texture;flat.hasWall.value=1;
+ }
  flat.on.value=1;flat.tex.value=floorRT.texture;
- actG.visible=av;propsG.visible=prop;
+ U.near.value=near;actG.visible=av;propsG.visible=prop;
 }
 
 const VS=`
 attribute vec2 lightUV;
+attribute vec4 lighting;
+varying vec4 cloth;
 varying vec3 P, N;
 varying vec2 st, lm;
 void main(){
   P=(modelMatrix*vec4(position,1.)).xyz;
   N=mat3(modelMatrix)*normal;
-  st=uv;lm=lightUV;
+  st=uv;lm=lightUV;cloth=vec4((exp(lighting.rgb*4.79579055)-1.)/3.,lighting.a);
   gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
 }`;
 const FS=`
@@ -404,6 +433,73 @@ uniform float reflection;
 uniform vec3 board;
 uniform vec3 coat, eye, focus, source, low, high;
 uniform float hide, nearCut, bottom, rough, metal, emit, alpha, hasTex, hasRelief, ready, kind, part, shell, opened;
+uniform sampler2D grade,grain,wall,lamp,doorLight;
+uniform float movingLeaf;
+uniform vec4 clipPlane;
+uniform mat4 wallVP;
+uniform float planeZ,hasWall,finish,coatWeight;
+varying vec4 cloth;
+// AgX at the scene exposure and look. Each slice is a 64x64 red/green plane.
+vec3 slice(vec2 rg,float b){
+ vec2 tile=vec2(mod(b,8.),floor(b*.125));
+ return texture2D(grade,(tile*64.+rg+.5)/512.).rgb;
+}
+vec3 displayRGB(vec3 L){
+ vec3 uvw=clamp((log2(max(vec3(.000977),L))+10.)*(63./16.),0.,63.);
+ float z=floor(uvw.b);
+ return mix(slice(uvw.rg,z),slice(uvw.rg,min(63.,z+1.)),uvw.b-z);
+}
+vec3 toLinear(vec3 s){
+ return s*(s*(s*.305306+.682171)+.012523);
+}
+vec3 decode(vec3 s){return s*s*16.;}
+vec2 projectUV(mat4 vp){
+ vec4 h=vp*vec4(P,1.);
+ return h.xy/h.w*.5+.5;
+}
+float frameWeight(vec2 uv){
+ vec2 d=min(uv,1.-uv);
+ return smoothstep(.002,.045,min(d.x,d.y));
+}
+// Radiance of the rectangular fixtures above the wet rooms and work surface.
+vec3 panel(vec3 R,float roughness){
+ if(R.z<.05||P.z>.61)return vec3(0.);
+ vec3 pos;vec3 tint;vec2 wh;
+ if(P.y<-.36&&P.x> -3.2){
+   pos=vec3(-1.876,-1.222,.695);tint=vec3(44.,42.,38.);wh=vec2(.185,.16);
+ }else if(P.y<2.06&&P.y>-.38&&P.x< -6.6){
+   pos=vec3(-7.446,1.279,.635);tint=vec3(31.,41.,42.);wh=vec2(.15,.22);
+ }else if(P.y<2.06&&P.y>-.38&&P.x< -2.52&&P.x> -4.1){
+   pos=vec3(-3.427,1.254,.655);tint=vec3(40.,48.,49.);wh=vec2(.15,.22);
+ }else return vec3(0.);
+ float t=(pos.z-P.z)/R.z;
+ vec2 delta=abs(P.xy+R.xy*t-pos.xy)-wh;
+ float blur=.012+1.85*roughness*roughness*t;
+ vec2 vis=1.-smoothstep(vec2(-blur),vec2(blur),delta);
+ return tint*vis.x*vis.y/(1.+blur*blur*25.);
+}
+
+// Distant, anonymous façades beyond the daylight panes. Project by direction
+// so the horizon stays distant as the observer moves around the room.
+vec3 daylight(vec3 view){
+ vec2 uv=-view.xz/max(.15,-view.y);
+ vec3 sky=mix(vec3(5.7,6.7,8.4),vec3(11.2,12.4,15.),smoothstep(-.1,.55,uv.y));
+ uv.x+=P.x*.032;
+ float i=floor(uv.x*4.);
+ float j=fract(sin(i*17.173+3.41)*3917.);
+ float h=.01+.21*j;
+ // Vary the spacing of the distant window rows across blocks.
+ float sideLight=fract(sin(i*27.13+9.6)*1327.);
+ float glint=fract(sin(dot(floor(uv*vec2(48.,39.)),vec2(12.52,9.32)))*5513.);
+ vec2 grid=abs(fract(uv*vec2(48.,39.))-.5);
+ float window=1.-smoothstep(.2,.45,max(grid.y,grid.x));
+ float v=fract(uv.x*4.);
+ float edge=smoothstep(.68,.7,v);
+ float block=.79+.23*sideLight-.16*edge-(.14+.14*glint)*window;
+ vec3 towers=block*vec3(3.25,3.8,4.97);
+ float cut=smoothstep(h-.01,h+.01,uv.y)+smoothstep(.95,.98,v);
+ return mix(towers,sky,clamp(cut,0.,1.));
+}
 vec3 bump(vec3 n, vec2 slope){
   vec3 a=dFdx(P),b=dFdy(P);
   vec2 u=dFdx(st),v=dFdy(st);
@@ -413,7 +509,7 @@ vec3 bump(vec3 n, vec2 slope){
 }
 void main(){
   vec3 dx=dFdx(P),dy=dFdy(P),gn=normalize(cross(dx,dy));
-  if(reflection<0.&&P.z<bottom+.003)discard;
+  if(reflection<0.&&dot(clipPlane,vec4(P,1.))<.003)discard;
   vec3 V=normalize(cameraPosition-P);
   vec3 n=normalize(N); if(dot(V,n)<0.)n=-n;
   if(nearCut>0. && distance(P,eye)<nearCut && P.z>bottom+.08){
@@ -426,7 +522,7 @@ void main(){
     if(shell==3.&&abs(gn.z)<.3&&(!gl_FrontFacing||z>0.))discard;
   }
   vec3 albedo=coat;
-  if(hasTex>.5)albedo=pow(texture2D(paint,st).rgb,vec3(2.2));
+  if(hasTex>.5)albedo=toLinear(texture2D(paint,st).rgb);
   if(kind>=9.){
     vec2 d=(fract(st)-.5)*vec2(.8,1.);
     albedo=kind==9.?vec3(.3,.015,.012):vec3(.79,.39,.10);
@@ -443,76 +539,166 @@ void main(){
     printInk=mix(printInk,vec3(.11,.20,.17),1.-smoothstep(.21,.215,uv.y+.09*cos(uv.x*5.)));
     albedo=mix(printInk,paper,step(.443,max(abs(uv.x-.5),abs(uv.y-.5))));
   }
+  // Tangent maps hold XY normal and roughness. Keep fine variation on polished surfaces.
   float r=rough;
   if(hasRelief>.5){
     vec3 micro=texture2D(relief,st).rgb;
-    r=mix(r,micro.b,.7);
-    n=bump(n,(micro.xy*2.-1.)*.58);
+    r=mix(r,micro.b,.74);
+    n=bump(n,(micro.xy*2.-1.)*(r<.18?.34:.62));
   }
-  float nv=max(.001,dot(n,V));
-  vec3 gi=(exp(texture2D(light,lm).rgb*3.0445224)-1.)*.5;
+  // Hue rotation and saturation used on varnished interior doors.
+  if(finish==27.){
+    float mx=max(albedo.r,max(albedo.g,albedo.b));
+    albedo=mix(vec3(mx),albedo,.85)*1.15;
+    albedo.g+=.17*(albedo.r-albedo.b);
+  }
+  if(finish==66.){
+    vec2 q=(fract(st)-.5)*vec2(1.,.86);
+    float a=atan(q.y,q.x),d=length(q);
+    albedo=mix(vec3(.15,.55,.85),vec3(.94,.82,.33),smoothstep(.24,.51,q.y+.21*sin(14.*q.x)));
+    float petals=.233+.093*cos(a*6.+.7);
+    albedo=mix(albedo,vec3(.82,.045,.016),1.-smoothstep(petals-.02,petals+.018,d));
+    albedo=mix(albedo,vec3(.98,.58,.035),1.-smoothstep(.12,.14,d));
+  }
+  vec3 gi=(exp(texture2D(light,lm).rgb*4.79579055)-1.)/3.;
+  if(movingLeaf>.5){
+    vec3 swung=(exp(texture2D(doorLight,lm).rgb*4.79579055)-1.)/3.;
+    gi=mix(gi,swung,smoothstep(.03,.82,opened));
+  }
+  if(shell==4.){
+    vec3 bounce=P.x< -5.5&&P.y>2.5?vec3(1.93,1.92,1.4):P.x< -4.3&&P.y<2.?vec3(1.67,1.95,1.74):vec3(1.97,1.88,1.81);
+    float broad=(.68+.44*max(n.z,-.5))*(.37+.63*exp(-2.8*cloth.a));
+    bool fitted=finish==9.||finish==47.||finish==73.;
+    float ambient=fitted?.50:.475;
+    if(fitted)broad=mix(broad,1.,smoothstep(.46,.96,n.z)*.43);
+    gi=mix(max(cloth.rgb,bounce*broad*ambient),bounce*broad,.105);
+    if(finish==48.||finish==24.||finish==56.)gi*=1.055;
+    if(finish==9.)gi*=1.18;
+  }
+  if(shell==5.)gi=vec3(1.95,1.87,1.73)*(.60+.52*max(n.z,-.6));
   if(shell==2.)gi=mix(vec3(1.3,1.21,1.14)*(.76+.28*n.z),clamp(gi,vec3(.3),vec3(2.8)),.35);
   if(part>.5){
-    float shade=1.-smoothstep(.05,.95,dot(gi,vec3(.3,.6,.1)));
-    gi+=vec3(1.,.93,.86)*shade*(.17+opened*.68);
+    float shade=1.-smoothstep(.03,.74,dot(gi,vec3(.3,.6,.1)));
+    gi+=vec3(1.,.95,.9)*shade*(.038+opened*.54*(1.-movingLeaf));
   }
   if(kind==4.)gi=vec3(1.);
-  if(shell==4.){
-    vec3 key=P.x< -5.5?vec3(1.95,1.91,1.49):vec3(2.07,1.94,1.87);
-    float diffuse=.62+.50*max(dot(n,normalize(vec3(.32,.52,1.))),-.4);
-    gi=key*diffuse*(.34+.66*exp(-2.1*lm.x));
-    if(kind==6.){albedo+=vec3(.005,.006,.008);gi*=.92;}
-  }
+  bool onFloor=abs(P.z-bottom)<.004&&n.z>.92;
   if(kind==7.&&abs(n.z)>.95&&P.z<-.7&&P.z>-.78&&P.y<-.8){
     vec2 q=P.xy-board.xy;
     q=abs(vec2(q.x+.025*q.y,q.y-.025*q.x))-vec2(.153,.198);
-    gi*=1.-.69*exp(-length(max(q,0.))*140.);
+    gi*=1.-.79*exp(-length(max(q,0.))*122.);
   }
-  vec3 radiance=albedo*(gi+.105+emit);
+  // Millimetre-wide grout, enamel rims and bevels can miss every light texel.
+  // Use a local irradiance floor on those materials to avoid black pinstripes.
+  if(finish==42.&&shell==3.)gi=max(gi,vec3(1.33,1.23,1.03)*(.96+.23*P.z));
+  if(finish==37.)gi=max(gi,vec3(.87,.73,.62));
+  if(finish==30.){
+    float rim=smoothstep(.85,.98,gn.z)*smoothstep(-.93,-.83,P.z);
+    gi=max(gi,mix(vec3(.60,.55,.45),vec3(2.26,2.28,2.16),rim));
+  }
+  if(finish==67.)gi=max(gi,vec3(.46,.44,.39));
+  if(finish==63.||finish==35.||finish==16.)gi=max(gi,vec3(.26,.25,.22));
+  if(finish==7.)gi+=vec3(.4,.54,.58);
+  if(finish==79.)gi*=.88;
+  if(finish==88.||finish==68.||finish==4.||finish==79.){
+    if(abs(gn.z)<.4||P.z<bottom+.01)gi=max(gi,vec3(.51,.46,.4));
+  }
+  // Low-frequency variation in paint, grain and accumulated wear in sheltered areas.
+  vec2 detail=part>.5?st:P.xy+P.z*vec2(.583,.814);
+  vec3 fleck=texture2D(grain,detail*.63).rgb-.5;
+  vec3 fine=texture2D(grain,detail*3.24).rgb-.5;
+  float soil=smoothstep(.04,.42,fleck.r+.47*fine.r+.16*fleck.g);
+  float recess=1.-smoothstep(.15,1.45,gi.g);
+  float variation=.084*fleck.g+.042*fine.g+.052*fine.b;
+  albedo*=1.+variation-soil*(.032+recess*.065)*vec3(.81,.93,1.08);
+  r=clamp(r+(fleck.r*.042+fine.g*.035+soil*.035),.018,.98);
+  float nv=clamp(dot(n,V),.001,1.);
   float f=pow(1.-nv,5.);
   vec3 R=reflect(-V,n);
-  vec3 d=max((high-P)/(R+.00001),(low-P)/(R+.00001));
-  float farHit=max(0.,min(min(d.x,d.y),d.z));
-  vec3 lookup=P+R*farHit-source;
-  float inside=1.-smoothstep(.0,.7,length(P-clamp(P,low,high)));
-  vec3 spec=vec3(.63,.64,.65)*(.72+.46*R.z);
-  if(ready>.5&&inside>0.){
-    vec3 ref=textureCube(probe,lookup,max(.0,r*6.8)).rgb;
-    spec=mix(spec,ref*ref*5.,inside);
+  float scatter=mix(r,min(r,.07),coatWeight*.6);
+  vec3 spec=vec3(.55,.54,.52)*(.69+.37*R.z);
+  if(ready>.5){
+    vec3 d=max((high-P)/(R+.00001),(low-P)/(R+.00001));
+    float farHit=max(.001,min(min(d.x,d.y),d.z));
+    vec3 lookup=P+R*farHit-source;
+    float inside=1.-smoothstep(.02,.94,length(P-clamp(P,low,high)));
+    float blur=scatter*scatter*8.+scatter*1.7;
+    if(metal>.25){
+      float footprint=length(fwidth(normalize(lookup)));
+      blur=max(blur,min(2.8,log2(1.+38.*footprint)));
+    }else if(r>.21)blur+=min(2.,r*4.);
+    #if __VERSION__ >= 300
+    vec3 ref=textureLod(probe,lookup,blur).rgb;
+    #else
+    vec3 ref=textureCube(probe,lookup,blur).rgb;
+    #endif
+    spec=mix(spec,decode(ref),inside);
   }
-  bool onFloor=abs(P.z-bottom)<.004&&n.z>.92;
-  if(onFloor&&reflection>.5){
-    vec4 proj=reflectedVP*vec4(P,1.);
-    vec2 uv=proj.xy/proj.w*.5+.5+n.xy*.05;
-    vec3 c=texture2D(reflected,uv,2.15+r*3.).rgb;
-    spec=mix(spec,c*c*2.85,.9);
+  if(reflection>.5&&abs(P.z-planeZ)<.004&&n.z>.92&&r<.42){
+    vec2 uv=projectUV(reflectedVP)+n.xy*.075;
+    vec2 duv=(fleck.xy*.0018+fine.xy*.00064)*(1.+r);
+    vec3 c=texture2D(reflected,uv+duv,1.04+scatter*5.1).rgb;
+    spec=mix(spec,decode(c),frameWeight(uv));
   }
-  float gloss=pow(1.-r,2.);
+  if(kind==5.&&hasWall>.5&&reflection>.5){
+    vec2 uv=projectUV(wallVP);
+    vec2 ripple=.00155*fine.rg+.0024*fleck.rg;
+    spec=decode(texture2D(wall,uv+ripple,1.0).rgb);
+  }
+  if(r<.42&&ready>.5)spec+=panel(R,finish==20.?.065:scatter);
+  if(finish==20.||finish==13.||finish==82.){
+    float contrast=finish==20.?1.22:1.09;
+    spec=pow(max(.001*vec3(1.),spec),vec3(contrast))*1.11;
+  }
+  float gloss=1.-.83*r*r;
   vec3 fr=mix(vec3(.04),albedo,metal);
-  fr=mix(fr,vec3(.96),f)*gloss;
-  if(kind==3.)fr*=.86;
-  if(onFloor)fr*=1.36;
-  radiance=radiance*(1.-metal*.83)*(1.-f*gloss*.63)+spec*fr;
-  if(onFloor)radiance*=exp(-2.25*texture2D(contact,(P.xy+vec2(8.6,2.6))*.1).r);
-  if(kind==1.)radiance=mix(vec3(2.1,2.45,2.9),vec3(6.1,6.9,8.2),smoothstep(-1.2,.4,P.z));
-  if(kind==2.)radiance=albedo*emit*1.8;
-  if(kind==4.)radiance=mix(albedo*.6,spec,.38);
-  if(kind==5.)radiance=mix(radiance,spec,.76);
-  if(ready<-.5){gl_FragColor=vec4(sqrt(max(radiance,vec3(0.))*.2),alpha);return;}
-  vec3 x=max(radiance,vec3(0.));
-  vec3 col=pow(x*(.535/(1.+.405*x)),vec3(.48));
-  gl_FragColor=vec4(col,kind==4.?min(.68,alpha+.34*f):1.);
-}`;
-function surface(m,light,role,isPart){
+  fr=mix(fr,vec3(.95),f)*gloss;
+  fr+=coatWeight*(.04+.78*f)*(1.-fr);
+  vec3 diffuse=albedo*(gi+.035)*(1.-metal)*(.91-.41*f);
+  vec3 radiance=diffuse+spec*fr*(1.-.32*recess);
+  if(onFloor)radiance*=exp(-1.38*texture2D(contact,(P.xy+vec2(8.6,2.6))*.1).r);
+  if(kind==1.)radiance=daylight(V);
+  if(finish==88.)radiance*=1.064;
+  if(finish==95.)radiance*=1.12;
+  if(finish==42.)radiance*=.95;
+  if(finish==57.)spec=mix(spec,vec3(dot(spec,vec3(.30,.59,.11))),.65);
+  if(finish==14.||finish==36.||finish==6.)radiance+=vec3(.009,.011,.009);
+  if(finish==4.)radiance*=.97;
+  if(finish==58.)radiance*=1.08;
+  if(kind==2.)radiance+=albedo*emit;
+  if(finish==70.)radiance+=vec3(.06,.028,.012);
+  if(finish==46.)radiance*=.97;
+  if(finish==38.){
+    vec2 d=(abs(st-vec2(.488,.355))-vec2(.2615,.2137))*vec2(3.23,2.69);
+    radiance+=vec3(1.,.855,.65)*(.5*exp(-length(d)*14.)+3.6*exp(-dot(d,d)*660.));
+  }
+  if(finish==7.||finish==38.)radiance+=vec3(finish==7.?7.52:32.)*toLinear(texture2D(lamp,st).rgb);
+  if(finish==57.)radiance=vec3(.032,.041,.067)+.033*gi+spec*.066;
+  if(kind==4.){
+    radiance=mix(albedo*.24,spec,.16+.38*f);
+    if(finish==87.)radiance=vec3(.01,.028,.014)+spec*(.036+.20*f);
+  }
+  if(kind==5.)radiance=spec*albedo;
+  if(ready<-.5||reflection<0.){
+    gl_FragColor=vec4(sqrt(max(radiance,vec3(0.))*.0625),alpha);return;
+  }
+  vec3 col=displayRGB(radiance*vec3(.995,1.008,1.012));
+  gl_FragColor=vec4(col,kind==4.?min(.76,alpha+.20*f):1.);
+}
+`;
+function surface(m,light,role,isPart,door){
  const {c,r,a,e,t}=m, glass=t==="glass";
  const mat=new THREE.ShaderMaterial({vertexShader:VS,fragmentShader:FS,transparent:glass,depthWrite:!glass,side:THREE.DoubleSide,
   uniforms:{
+    doorLight:{value:door},movingLeaf:{value:door?1:0},finish:{value:m.id},coatWeight:{value:m.coat||0},grade:display,grain,lamp:{value:m.lamp||null},clipPlane,
+    planeZ:flat.height,wall:flat.mirror,wallVP:flat.wallVP,hasWall:flat.hasWall,
     board:boardOrigin,reflection:flat.on,reflected:flat.tex,reflectedVP:flat.pose,contact:flat.contact,hide:U.hide,nearCut:U.near,eye:U.cam,bottom:U.floor,focus:U.center,
     probe:env.map,source:env.pos,low:env.lo,high:env.hi,ready:env.ready,
     paint:m.colorMap,hasTex:m.painted,light:{value:light},relief:m.normalMap,hasRelief:m.detailed,
     coat:{value:new THREE.Vector3(...c)},rough:{value:r},metal:{value:m.m},alpha:{value:a},emit:{value:e>9&&t!=="lit"?0:e},
     kind:{value:({sky:1,lit:2,black:3,glass:4,mirror:5,cloth:6,worktop:7,print:8,red:9,seal:10})[t]||0},shell:{value:role},part:{value:+isPart},opened:{value:0}
   }});
+ mat.defaultAttributeValues.lighting=[0,0,0,0];
  mat.name=glass?"glass":"surface";
  return mat;
 }
@@ -541,7 +727,7 @@ function reflectRoom(room){
  });
  const [x,y,z,x0,y0,x1,y1]=zones[id];
  env.pos.value.set(x,y,z);env.lo.value.set(x0,y0,-1.61);env.hi.value.set(x1,y1,.94);
- if(!probes.has(id)){flat.on.value=0;
+ if(!probes.has(id)){flat.on.value=flat.hasWall.value=0;
   const rt=new THREE.WebGLCubeRenderTarget(SMALL?128:256,{generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter});
   const cube=new THREE.CubeCamera(.018,13,rt);cube.position.copy(env.pos.value);
   const before=[U.hide.value,U.near.value,actG.visible,propsG.visible];
@@ -550,6 +736,11 @@ function reflectRoom(room){
   cube.update(renderer,scene);
   [U.hide.value,U.near.value,actG.visible,propsG.visible]=before;
   room.ceil.forEach(o=>o.visible=mode!=="free");probes.set(id,rt);
+  // Keep a bounded working set on mobile.
+  if(SMALL&&probes.size>3){
+   const first=probes.keys().next().value;
+   probes.get(first).dispose();probes.delete(first);
+  }
  }
  env.ready.value=1;env.map.value=probes.get(id).texture;
 }
@@ -559,7 +750,7 @@ const cache={};
 function prog(f,t){const b=$("#prog");b.hidden=f>=1;b.firstElementChild.style.width=f*100+"%";say(t);}
 const asset="data/room/", mapsPath=asset+(SMALL?"small/":"");
 async function readBin(file){
- const r=await fetch(asset+file);if(!r.ok)throw Error(file);
+ const r=await fetch(asset+file+(file==="mesh.bin"?"?v=2":""));if(!r.ok)throw Error(file);
  return file==="mesh.bin"?new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer():r.arrayBuffer();
 }
 async function tile(blob,limit){
@@ -605,16 +796,24 @@ async function sharpen(M){
    await new Promise(resolve=>setTimeout(resolve,35));
   }
  }
- prioritize();await Promise.all([next(),next()]);document.body.dataset.detail="ready";repaint();
+ prioritize();await Promise.all([next(),next()]);for(const rt of probes.values())rt.dispose();probes.clear();env.map.value=null;
+ document.body.dataset.detail="ready";repaint();
 }
 async function loadRoom(R){
  if(cache[R.id])return cache[R.id];
  let done=0;
- const tick=()=>prog(++done/11,LANG==="en"?"Loading Sample flat…":"正在加载样板间…");tick();
- const [mesh,rows,M,A,contact,...maps]=await Promise.all([readBin("mesh.bin"),getJSON("room/mesh.json"),finishes(),getJSON(R.art),new THREE.TextureLoader().loadAsync(asset+"contact.png"),
- ...Array.from({length:5},(_,k)=>new THREE.TextureLoader().loadAsync(mapsPath+"light"+k+".jpg"))].map(p=>p.then(v=>{tick();return v})));
+ const tick=()=>prog(++done/16,LANG==="en"?"Loading Sample flat…":"正在加载样板间…");tick();
+ const [mesh,rows,M,A,contact,lut,noise,blinds,spots,swing,...maps]=await Promise.all([readBin("mesh.bin"),getJSON("room/mesh.json"),finishes(),getJSON(R.art),new THREE.TextureLoader().loadAsync(asset+"contact.png"),
+ ...["display","grain","lamp7","lamp38"].map(name=>new THREE.TextureLoader().loadAsync(asset+name+".png")),
+ new THREE.TextureLoader().loadAsync(asset+"swing.jpg"),
+ ...Array.from({length:5},(_,k)=>new THREE.TextureLoader().loadAsync(mapsPath+"light"+k+".jpg?v=2"))].map(p=>p.then(v=>{tick();return v})));
+ lut.generateMipmaps=false;lut.minFilter=THREE.LinearFilter;display.value=lut;
+ for(const t of [noise,blinds,spots])t.wrapS=t.wrapT=THREE.RepeatWrapping;
+ grain.value=noise;M[7].lamp=blinds;M[38].lamp=spots;
+ const coats={1:.155,4:.236,13:.21,20:.28,27:.155,30:.38,34:.34,35:.82,42:.32,45:.24,52:.15,58:.155,60:.23,67:.38,68:.45,79:.15,81:.26,88:.52,95:.155};
+ M.forEach((m,i)=>{m.id=i;m.coat=coats[i]});
  contact.flipY=false;flat.contact.value=contact;
- for(const t of maps){t.generateMipmaps=false;t.minFilter=THREE.LinearFilter;}
+ for(const t of [swing,...maps]){t.generateMipmaps=false;t.minFilter=THREE.LinearFilter;}
  const root=new THREE.Group(),ceil=[],joints=[];
  for(const [offset,n,count,index,k,role,j,x,y,z] of rows){
   if(index===65)M[index].t="print";if(index===15)M[index].t="red";if(index===32)M[index].t="seal";if(index===67)M[index].t="worktop";if(index===92)M[index].t="cloth";const g=new THREE.BufferGeometry();let pos=offset;
@@ -624,10 +823,13 @@ async function loadRoom(R){
   }
   att("position",Float32Array,3);const st=att("uv",Int16Array,2);
   g.setAttribute("uv",new THREE.BufferAttribute(Float32Array.from(st,t=>t/2048),2));
+  if(role===4){
+   g.setAttribute("lighting",new THREE.BufferAttribute(new Uint8Array(mesh,pos,n*4),4,true));
+  }
   att("lightUV",Uint16Array,2,true);att("normal",Int16Array,3,true);
   const Type=n<65536?Uint16Array:Uint32Array;
   g.setIndex(new THREE.BufferAttribute(new Type(mesh,(pos+3)&~3,count),1));g.computeBoundingBox();
-  const o=new THREE.Mesh(g,surface(M[index],maps[Math.max(k,0)],role,j>=0));
+  const o=new THREE.Mesh(g,surface(M[index],maps[Math.max(k,0)],role,j>=0,j>=53&&j<=58?swing:null));
   M[index].meshes.push(o);o.userData.shell=role;
   if(role===1){ceil.push(o);o.name="roof_ceil"}
   if(j>=0){
@@ -639,7 +841,14 @@ async function loadRoom(R){
  prog(1,"");
   if(R.tool_models){ try{ const TM=await getJSON(R.tool_models);
     for(const key in TM){ const b=await smallGLB(TM[key].file); const gl=await new Promise((res,rej)=>new THREE.GLTFLoader().parse(b,"",res,rej));
-      gl.scene.traverse(o=>{ if(o.isMesh){ const m=o.material; o.material=new THREE.MeshLambertMaterial({map:m.map||null,color:m.map?0xc8c8c8:m.color,emissive:0x111111,side:THREE.DoubleSide}); if(o.material.map) o.material.map.encoding=THREE.LinearEncoding; } });
+      gl.scene.traverse(o=>{ if(o.isMesh){ const m=o.material;
+        // Share the room display transform and reflection probes with movable props.
+        if(m.map)m.map.encoding=THREE.LinearEncoding;
+        const finish={id:-1,c:m.color.toArray(),r:m.roughness,m:m.metalness,e:0,a:1,
+          painted:{value:m.map?1:0},colorMap:{value:m.map},normalMap:{value:null},detailed:{value:0}};
+        o.geometry.setAttribute("lightUV",new THREE.BufferAttribute(new Uint16Array(o.geometry.attributes.position.count*2),2,true));
+        o.material=surface(finish,null,5,false,null);
+       } });
       const g=new THREE.Group(); g.add(gl.scene); g.matrixAutoUpdate=false; const S=new THREE.Matrix4().fromArray(TM[key].S.flat()).transpose(); g.matrix.copy(S); root.add(g);
       (room.tools[key]||[]).forEach(t=>t.n.visible=false); room.toolModels=room.toolModels||{}; room.toolModels[key]={g,S}; } }catch(e){ console.warn("tool models",e); } }
   if(R.segs) room.segs=(await getJSON(R.segs)).segs;room.segs.forEach((s,i)=>s.thumb=asset+"view"+i+".jpg");
@@ -681,9 +890,14 @@ const BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[0,9],[9,10],[10,11
 let seg=null, T=0, playing=false;
 const VID=document.createElement("video"); VID.muted=true; VID.playsInline=true; VID.preload="auto"; VID.crossOrigin="anonymous"; let vtex=null;
 function setVideo(url){ const pl=AV.head&&AV.head.userData.plane; if(!url){ VID.removeAttribute("src"); VID.load(); if(pl) pl.visible=false; $("#pip").hidden=true; return; }
-  VID.src=url; try{ VID.load(); }catch(e){} if(!vtex){ vtex=new THREE.VideoTexture(VID); vtex.encoding=THREE.LinearEncoding; } if(pl){ pl.material.map=vtex; pl.material.needsUpdate=true; pl.visible=true; }
+  VID.src=url; try{ VID.load(); }catch(e){} if(!vtex){ vtex=new THREE.VideoTexture(VID); vtex.encoding=THREE.LinearEncoding; } if(pl){ pl.material.map=vtex; pl.material.needsUpdate=true; pl.visible=false; }
   $("#pip").hidden=!$("#oPip").checked; if(!$("#pip").querySelector("video")) $("#pip").appendChild(VID); }
-function syncVideo(){ if(!seg||!seg.video||!VID.src) return; const r=+$("#speed").value; if(VID.playbackRate!==r) VID.playbackRate=r;
+function syncVideo(){ if(!seg||!seg.video||!VID.src) return;
+  // The element is reused between recordings. Sampling before the next frame
+  // has decoded can upload a zero-sized texture on a rapid segment switch.
+  const plane=AV.head?.userData.plane;
+  if(plane)plane.visible=VID.readyState>=2&&VID.videoWidth>0;
+  const r=+$("#speed").value; if(VID.playbackRate!==r) VID.playbackRate=r;
   if(playing){if(VID.paused&&!VID.ended)VID.play().catch(()=>{});} else { if(!VID.paused) VID.pause(); if(Math.abs(VID.currentTime-T)>0.04) VID.currentTime=T; } }
 scene.add(new THREE.HemisphereLight(0xffffff,0x8a8f99,0.9)); { const dl=new THREE.DirectionalLight(0xffffff,0.6); dl.position.set(1,-2,4); scene.add(dl); }
 function handRig(tint){ const skin=new THREE.Color(0xd9a184).lerp(tint,0.62), mat=new THREE.MeshLambertMaterial({color:skin,emissive:skin.clone().multiplyScalar(0.3)}); const g={};
