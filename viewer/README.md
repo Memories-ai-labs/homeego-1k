@@ -9,3 +9,9 @@ The viewer loads compressed geometry, material previews and baked light maps fir
 Includes three.js r147 (MIT) and Shadow Hand (BSD-3-Clause, Shadow Robot Company).
 
 Memories.ai · December 2026
+
+## Data notes
+
+- Chopping, knife pose (`data/seg_sample_0.json`, `tool`): 10 Hz. `measured` is 1 where a measured pose lies within one video frame (1/30 s) and 0 where it does not; `frames_from_measured` is the distance in video frames (never more than 2 here). Filled poses move rigidly with the right hand, using the grip of the nearest measured frame.
+- Chopping, height: head, hands and knife are all raised by 2.6 cm (`dz`, in metres). Without this the measured blade ends 2.6 cm below the board top at the bottom of the strokes.
+- Entrance cabinet: the contact marker is the moment the measured fingertips, within 8 cm of the door's pull edge, start to move with the door. The first touch can be earlier.
