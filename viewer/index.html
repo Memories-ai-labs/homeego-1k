@@ -304,8 +304,9 @@ import * as T from "three";
 import {OrbitControls} from "./lib3/examples/jsm/controls/OrbitControls.js";
 import {GLTFLoader} from "./lib3/examples/jsm/loaders/GLTFLoader.js";
 import {World} from "./physics.js";
+import {strands,SOFT_VS} from "./soft.js";
 
-window.THREE=Object.assign({},T,{OrbitControls,GLTFLoader}); window.World=World; window.__threeReady();
+window.THREE=Object.assign({},T,{OrbitControls,GLTFLoader}); Object.assign(window,{World,strands,SOFT_VS}); window.__threeReady();
 </script>
 <script>
 (async function(){
@@ -372,7 +373,7 @@ const env={map:{value:null},pos:{value:new THREE.Vector3()},lo:{value:new THREE.
 const mirrorCam=new THREE.PerspectiveCamera(), mirrorBasis=new THREE.Matrix4();
 const clipPlane={value:new THREE.Vector4()}, display={value:null}, grain={value:null};
 const reflectionTarget=(w,h)=>new THREE.WebGLRenderTarget(w,h,{minFilter:THREE.LinearMipmapLinearFilter,generateMipmaps:true});
-const RODS=20, rodA={value:Array.from({length:RODS},()=>new THREE.Vector4())}, rodB={value:Array.from({length:RODS},()=>new THREE.Vector4())};   // each loose tool = one or two round-ended rods, for its contact shadow
+const RODS=20, rodP=Array.from({length:RODS},()=>[new THREE.Vector4(),new THREE.Vector4()]), rodA={value:new Float32Array(4*RODS)}, rodB={value:new Float32Array(4*RODS)};   // each loose tool = one or two round-ended rods, for its contact shadow
 const flat={tex:{value:null},pose:{value:new THREE.Matrix4()},on:{value:0},contact:{value:null},
  height:{value:0},mirror:{value:null},wallVP:{value:new THREE.Matrix4()},hasWall:{value:0}};
 const floorRT=reflectionTarget(640,384),wallRT=reflectionTarget(896,512);
@@ -423,8 +424,12 @@ varying vec4 cloth;
 varying vec3 P, N;
 varying vec2 st, lm;
 void main(){
+#ifdef SOFT
+  bend(P,N);
+#else
   P=(modelMatrix*vec4(position,1.)).xyz;
   N=mat3(modelMatrix)*normal;
+#endif
   st=uv;lm=lightUV;cloth=vec4((exp(lighting.rgb*4.79579055)-1.)/3.,lighting.a);
   gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
 }`;
@@ -432,6 +437,9 @@ const FS=`
 #define RODS ${RODS}
 uniform vec4 rodA[RODS],rodB[RODS];
 uniform float loose;
+#ifdef SOFT
+varying vec3 tint;
+#endif
 varying vec3 P,N;
 varying vec2 st,lm;
 uniform sampler2D paint, light, relief;
@@ -542,6 +550,9 @@ void main(){
     if(shell==3.&&abs(gn.z)<.3&&(!gl_FrontFacing||z>0.))discard;
   }
   vec3 albedo=coat;
+#ifdef SOFT
+  albedo=tint;
+#endif
   if(hasTex>.5)albedo=toLinear(texture2D(paint,st).rgb);
   if(kind>=9.){
     vec2 d=(fract(st)-.5)*vec2(.8,1.);
@@ -830,6 +841,13 @@ async function toolMesh(file){ const b=await smallGLB(file); const gl=await new 
     o.material=surface(finish,null,5,false,null); o.material.uniforms.loose.value=1;
   } });
   return gl.scene; }
+// yarn and bristles: strands that follow the simulated guides of the tool
+function softMesh(b){ const d=b.data.soft, S=strands(d,SMALL), g=new THREE.BufferGeometry();
+  for(const [n,a,c] of [["position",S.pos,3],["normal",S.nor,3],["bind",S.bind,4],["dir0",S.dir,3],["off",S.off,4],["tint0",S.tint,3]]) g.setAttribute(n,new THREE.BufferAttribute(a,c));
+  g.setIndex(new THREE.BufferAttribute(S.idx,1));
+  const m=surface({id:-1,c:[.1,.1,.1],r:.86,m:0,e:0,a:1,painted:{value:0},colorMap:{value:null},normalMap:{value:null},detailed:{value:0}},null,5,false,null);
+  m.defines={SOFT:1}; m.vertexShader=SOFT_VS(d)+VS; m.uniforms.guide={value:new Float32Array(d.g.length)}; m.uniforms.ground={value:b.soft.w.floor+.001}; m.uniforms.loose.value=1;
+  const o=b.strands=new THREE.Mesh(g,m); o.frustumCulled=false; o.raycast=()=>{}; return o; }
 async function loadRoom(R){
  if(cache[R.id])return cache[R.id];
  let done=0;
@@ -848,7 +866,7 @@ async function loadRoom(R){
  const root=new THREE.Group(),ceil=[],joints=[],own=new Map();
  for(const t of PH.tools)if(t.rows){const g=t.mesh=new THREE.Group();g.matrixAutoUpdate=false;g.matrix.compose(new THREE.Vector3(...t.base),new THREE.Quaternion(...t.base.slice(3)),new THREE.Vector3(1,1,1)).invert();t.rows.forEach(i=>own.set(i,g))}
  let row=-1;
- for(const [offset,n,count,index,k,role,j,x,y,z] of rows){row++;
+ for(const [offset,n,count,index,k,role,j,x,y,z] of rows){row++;if(PH.tools.some(t=>t.drop?.includes(row)))continue;
   if(index===65)M[index].t="print";if(index===15)M[index].t="red";if(index===32)M[index].t="seal";if(index===67)M[index].t="worktop";if(index===92)M[index].t="cloth";const g=new THREE.BufferGeometry();let pos=offset;
   function att(name,Type,channels,norm=false){
    const a=new Type(mesh,pos,n*channels);pos+=a.byteLength;
@@ -863,7 +881,7 @@ async function loadRoom(R){
   const Type=n<65536?Uint16Array:Uint32Array;
   g.setIndex(new THREE.BufferAttribute(new Type(mesh,(pos+3)&~3,count),1));g.computeBoundingBox();
   const o=new THREE.Mesh(g,surface(M[index],maps[Math.max(k,0)],role,j>=0,j>=53&&j<=58?swing:null));
-  M[index].meshes.push(o);o.userData.shell=role;
+  M[index].meshes.push(o);o.userData.shell=role;o.matrixAutoUpdate=false;
   if(role===1){ceil.push(o);o.name="roof_ceil"}
   if(own.has(row)){own.get(row).add(o);o.material.uniforms.loose.value=1;}
   else if(j>=0){
@@ -915,15 +933,18 @@ $("#closeAll").onclick=()=>{ if(cur&&cur.art) for(const s of cur.art) movePart(s
 function setupLoose(root,PH,art){
   const W=new World(PH,art.map(s=>({node:s.lk.node,type:s.lk.type,axis:s.lk.axis,hi:s.lk.hi,pivot:s.p0.toArray()})));
   W.doors.forEach((d,i)=>{ d.part=art[i]; art[i].body=d; });
-  let rod=0; for(const b of W.tools){ b.node=new THREE.Group(); b.node.matrixAutoUpdate=false; root.add(b.node); b.rod=rod; rod+=b.data.s.length; if(b.data.mesh){ b.node.add(b.data.mesh); showTool(b); } }
+  let rod=0; for(const b of W.tools){ b.node=new THREE.Group(); b.node.matrixAutoUpdate=false; root.add(b.node); b.rod=rod; rod+=b.data.s.length; if(b.data.mesh){ b.node.add(b.data.mesh); if(b.soft)b.node.add(softMesh(b)); showTool(b); } }
   // the tools that were not in the room mesh follow after the first picture
-  W.fetch=async()=>{ for(const b of W.tools)if(!b.node.children.length&&!["cutting_board","kitchen_knife"].includes(b.id)){ try{ b.node.add(await toolMesh("tool_"+b.id)); showTool(b); repaint(); }catch(e){ console.warn("tool",b.id,e); } } document.body.dataset.tools="ready"; };
+  W.fetch=async()=>{ for(const b of W.tools)if(!b.node.children.length&&!["cutting_board","kitchen_knife"].includes(b.id)){ try{ b.node.add(await toolMesh("tool_"+b.id)); if(b.soft)b.node.add(softMesh(b)); showTool(b); repaint(); }catch(e){ console.warn("tool",b.id,e); } } document.body.dataset.tools="ready"; };
   return W; }
 const _sp=new THREE.Vector3(), _sq=new THREE.Quaternion(), _s1=new THREE.Vector3(1,1,1), _sv=new THREE.Vector3();
 function showTool(b){ const {p,q}=World.prototype.getPose(b), m=b.node.matrix; m.compose(_sp.fromArray(p),_sq.fromArray(q),_s1); b.node.matrixWorldNeedsUpdate=true;
-  b.node.traverse(o=>o.userData.tool=b); let k=1;
+  if(b.marked!==b.node.children.length){ b.marked=b.node.children.length; b.node.traverse(o=>o.userData.tool=b); } let k=1;
   if(b.id==="cutting_board"){ const flat=Math.abs(p[2]+.744)<.02&&m.elements[10]>.99&&p[1]<-.8; boardOrigin.value.set(flat?p[0]:99,flat?p[1]:99,0); if(flat)k=0; }   // on the worktop its own shadow is drawn there
-  b.data.s.forEach((r,i)=>{ const A=rodA.value[b.rod+i], B=rodB.value[b.rod+i]; _sv.set(r[0],r[1],r[2]).applyMatrix4(m); A.set(_sv.x,_sv.y,_sv.z,r[6]); _sv.set(r[3],r[4],r[5]).applyMatrix4(m); B.set(_sv.x,_sv.y,_sv.z,b.node.children.length?k*(r[6]>.03?.8:.55):0); }); }
+  if(b.strands) b.strands.material.uniforms.guide.value.set(b.soft.X);
+  b.data.s.forEach((r,i)=>{ const [A,B]=rodP[b.rod+i]; _sv.set(r[0],r[1],r[2]).applyMatrix4(m); A.set(_sv.x,_sv.y,_sv.z,r[6]); _sv.set(r[3],r[4],r[5]).applyMatrix4(m); B.set(_sv.x,_sv.y,_sv.z,b.node.children.length?k*(r[6]>.03?.8:.55):0);
+    if(i&&b.soft&&b.node.children.length){ const u=b.soft.bulk(), w=b.soft.brush?.02:Math.min(.12,.02+u.r*.7); A.set(...u.a,w); B.set(...u.b,.7); }
+    A.toArray(rodA.value,4*(b.rod+i)); B.toArray(rodB.value,4*(b.rod+i)); }); }
 const pullG=new THREE.Group(); pullG.visible=false; scene.add(pullG);
 const pullMat=new THREE.MeshBasicMaterial({color:0xff7a1a,depthTest:false,transparent:true}), pullLine=new THREE.Mesh(new THREE.CylinderGeometry(1,1,1,8,1,true),pullMat), pullA=new THREE.Mesh(new THREE.SphereGeometry(1,16,12),pullMat), pullB=pullA.clone();
 for(const o of [pullLine,pullA,pullB]){ o.renderOrder=50; o.frustumCulled=false; pullG.add(o); }
@@ -934,7 +955,7 @@ function pickAt(x,y,tol){ aim(x,y); ray.setFromCamera(ptr,cam);
   if(hit&&hit.object.userData.tool||!tol||!cur.loose) return hit;
   // poles are thin: accept a tool whose middle line passes close to the pointer
   const r=renderer.domElement.getBoundingClientRect(); let best=tol, out=null;
-  for(const b of cur.loose.tools)if(b.node.children.length)for(let i=0;i<b.data.s.length;i++){ const A=rodA.value[b.rod+i], B=rodB.value[b.rod+i];
+  for(const b of cur.loose.tools)if(b.node.children.length)for(let i=0;i<b.data.s.length;i++){ const [A,B]=rodP[b.rod+i];
     for(let k=0;k<=16;k++){ _t.set(A.x,A.y,A.z).lerp(_e.set(B.x,B.y,B.z),k/16); const far=_t.distanceTo(cam.position); _e.copy(_t).project(cam); if(_e.z>1) continue;
       const d=Math.hypot((_e.x-ptr.x)*r.width/2,(_e.y-ptr.y)*r.height/2)-.5*r.height*A.w/(far*Math.tan(cam.fov*Math.PI/360)); if(d<best&&(!hit||far<hit.distance+.12)){ best=d; out={point:_t.clone(),object:b.node.children[0],distance:far}; } } }
   if(out) out.object.userData.tool=out.object.parent.userData.tool; return out||hit; }
@@ -1332,14 +1353,14 @@ function about(){ if(!cur) return; const R=cur.R, s=cur.segs[segIdx], r=s&&s.reg
   <p><b>Hands (measured)</b>: 21 joints per hand estimated from the stereo video, placed in the room with the head pose of the same moment; drawn as joints and bones.</p>
   <p><b>Room (rebuilt)</b>: rebuilt from a scan and reference images. Indirect light is baked, and reflections come from a local view of the room. The mesh contains about ${tris*10} k triangles here.</p>
   <p><b>Estimated</b>: ${R.art?"masses of the movable objects (material × volume, not weighed); door and drawer opening limits from collision checks.":"door states as in the daytime photos."}${toolE}${dzE}${doorE}</p>
-  ${cur.loose?`<p><b>Pulling things (simulated)</b>: a small physics engine in the browser moves the 11 task tools and the doors. The pull is a spring of at most ${World.PULL} N on a tool, so heavy ones lag behind. Masses and friction are estimates. The board and the knife start where they were recorded, the spin mop and the cream dustpan lie near the place where they were seen; the seven tools on the balcony were put there by us, not measured.</p>`:""}
+  ${cur.loose?`<p><b>Pulling things (simulated)</b>: a small physics engine in the browser moves the 11 task tools and the doors. The pull is a spring of at most ${World.PULL} N on a tool, so heavy ones lag behind. Masses and friction are estimates. The board and the knife start where they were recorded, the spin mop and the cream dustpan lie near the place where they were seen; the seven tools on the balcony were put there by us, not measured. Mop yarn and bristles bend on simulated strands; their stiffness is estimated.</p>`:""}
   <p>${s&&s.video?"The small video and the picture in the head-camera frustum are the head camera's own recording (left eye, rectified), with faces and legible notices pixelated; everything else is rendered.":"The scene is rendered in 3D."}</p>`
   :`<h3>哪些是测的，哪些是建的</h3>
   <p><b>头部（测量）</b>：头显的双目相机 + IMU 算出相机位姿，再和房间扫描做特征匹配，放进房间坐标系。${regZ}第一人称视角用录制时相机的视场角（${fov}°）。</p>
   <p><b>双手（测量）</b>：从双目画面估计的每只手 21 个关节，按同一时刻的头部位姿放进房间，画成关节和骨段。</p>
   <p><b>房间（重建）</b>：按扫描视频和照片建模，使用烘焙光照和实时环境反射，约 ${tris} 万个三角形。</p>
   <p><b>估计的</b>：${R.art?"可动物体的质量按材料 × 体积估算，没有称；门和柜门的开合上限来自碰撞检查。":"门的开关状态按白天的照片定。"}${toolZ}${dzZ}${doorZ}</p>
-  ${cur.loose?`<p><b>拖动（仿真）</b>：浏览器里的小型物理引擎驱动 11 件任务工具和各扇门。拉力是一根弹簧，对工具最多 ${World.PULL} N，重的东西跟得慢。质量和摩擦都是估计值。砧板和刀从录制时的位置开始，旋转拖把和米色簸箕平放在看到它们的地方附近；阳台上的七件工具是我们摆的，不是测量的位置。</p>`:""}
+  ${cur.loose?`<p><b>拖动（仿真）</b>：浏览器里的小型物理引擎驱动 11 件任务工具和各扇门。拉力是一根弹簧，对工具最多 ${World.PULL} N，重的东西跟得慢。质量和摩擦都是估计值。砧板和刀从录制时的位置开始，旋转拖把和米色簸箕平放在看到它们的地方附近；阳台上的七件工具是我们摆的，不是测量的位置。拖把纱线和刷毛由模拟的细丝带动弯曲，软硬是估计值。</p>`:""}
   <p>${s&&s.video?"视频小窗和头部视锥里的画面是头显自己录的（左眼，已校正），人脸和看得清的告示都打了马赛克；其余全部是渲染。":"页面上没有真实视频画面，全部是渲染。"}</p>`; $("#aboutPop").innerHTML+=`<hr><p>${en?PUBLIC.foot_en:PUBLIC.foot_zh}</p>`; }
 async function setFlat(id){
   const R=ROOMS.find(r=>r.id===id); if(!R||!R.ready) return; if(location.hash&&!location.hash.startsWith("#r"+id)) history.replaceState(null,"","#r"+id);

@@ -1,5 +1,6 @@
 // Small rigid-body engine for the flat: convex pieces against boxes, soft-step contacts with friction, hinged doors and sliding drawers,
 // and a force-limited spring that pulls a grabbed point. Metres, kilograms, seconds, z up. No dependencies.
+import {Soft} from "./soft.js";
 const G=9.81, TICK=1/120, SUB=4, H=TICK/SUB, SLOP=.0005, MAXV=6, MAXW=14;
 const soft=(hz,z)=>{const w=2*Math.PI*hz,a1=2*z+H*w,a2=H*w*a1,a3=1/(1+a2);return {rate:w/a1,mass:a2*a3,imp:a3}};
 const CS=soft(60,10);
@@ -111,16 +112,17 @@ export class World{
   this.lo=[1e9,1e9,1e9];this.hi=[-1e9,-1e9,-1e9];
   this.fixed.forEach((s,k)=>{for(let i=0;i<3;i++){this.lo[i]=Math.min(this.lo[i],s.lo[i]);this.hi[i]=Math.max(this.hi[i],s.hi[i])}
    for(let x=Math.floor(s.lo[0]/.4);x<=Math.floor(s.hi[0]/.4);x++)for(let y=Math.floor(s.lo[1]/.4);y<=Math.floor(s.hi[1]/.4);y++){const c=x*1000+y;if(!this.grid.has(c))this.grid.set(c,[]);this.grid.get(c).push(k)}});
-  this.stamp=new Int32Array(this.fixed.length);this.tag=0;
+  this.floor=data.floor;this.stamp=new Int32Array(this.fixed.length);this.tag=0;
   this.tools=data.tools.map(t=>{
    const I=[...t.I],pad=.02*Math.max(I[0],I[4],I[8]);I[0]+=pad;I[4]+=pad;I[8]+=pad; // keeps thin poles stable
    const I3=inv3(I),b={kind:1,id:t.id,data:t,mass:t.m,im:1/t.m,com:t.com,Ib:I3,Iw:M9(),R:M9(),p:[0,0,0],q:[0,0,0,1],v:[0,0,0],w:[0,0,0],dp:[0,0,0],dr:[0,0,0],lo:[0,0,0],hi:[0,0,0],asleep:true,still:0,ease:1,held:false,
-    shapes:t.h.map(h=>hull(h.v.map((x,i)=>x-t.com[i%3]),h.f,h.u))};
+    shapes:t.h.map(h=>Object.assign(hull(h.v.map((x,i)=>x-t.com[i%3]),h.f,h.u),{spring:h.c||null}))};
    b.reach=Math.max(...b.shapes.map(s=>{let r=0;for(let i=0;i<s.v.length;i+=3)r=Math.max(r,Math.hypot(s.v[i],s.v[i+1],s.v[i+2]));return r}));
    this.setPose(b,t.p,t.q);return b});
   this.doors=joints.map(j=>{const L=data.links[j.node],slide=j.type!=="revolute";
    const b={kind:2,id:j.node,axis:j.axis,pivot:[...j.pivot],slide,hiq:Math.max(j.hi,.001),inertia:L.m,im:1/L.m,q:0,qd:0,drive:null,damp:slide?6:Math.max(1.2,L.m*1.6),hold:slide?2.2:.35+.06*L.m,p:[...j.pivot],v:[0,0,0],w:[0,0,0],dp:[0,0,0],dr:[0,0,0],lo:[0,0,0],hi:[0,0,0],R:M9(),asleep:true,still:0,held:false,shapes:L.b.map(x=>boxHull(x,.4))};
    this.placeDoor(b);return b});
+  this.softs=this.tools.filter(b=>b.data.soft).map(b=>{const d=b.data.soft,s=b.data.s?.[0];if(d.kind==="yarn"&&s)d.pole=s;return b.soft=new Soft(b,this,d)});
   this.contacts=[];this.old=new Map();this.pull=null;this.acc=0;this.lost=0}
  // pose of the asset frame; the body itself is tracked at its centre of mass
  setPose(b,p,q){b.q=[...q];quatMat(b.q,b.R);const c=b.com,R=b.R;for(let i=0;i<3;i++)b.p[i]=p[i]+R[3*i]*c[0]+R[3*i+1]*c[1]+R[3*i+2]*c[2];this.refresh(b)}
@@ -130,13 +132,13 @@ export class World{
  bound(b){for(let i=0;i<3;i++){b.lo[i]=1e9;b.hi[i]=-1e9}for(const s of b.shapes){placeShape(s,b.R,b.p);for(let i=0;i<3;i++){if(s.lo[i]<b.lo[i])b.lo[i]=s.lo[i];if(s.hi[i]>b.hi[i])b.hi[i]=s.hi[i]}}}
  placeDoor(b){if(b.slide)for(let i=0;i<3;i++)b.p[i]=b.pivot[i]+b.axis[i]*b.q;else axisMat(b.axis,b.q,b.R);this.bound(b)}
  near(a,b,m=.012){for(let i=0;i<3;i++)if(a.lo[i]>b.hi[i]+m||b.lo[i]>a.hi[i]+m)return false;return true}
- wake(b){if(b.kind===1&&b.held)return;b.still=0;b.ease=1;if(!b.asleep)return;b.asleep=false;for(const t of this.tools)if(t!==b&&t.asleep&&this.near(b,t))this.wake(t)}
+ wake(b){if(b.kind===1&&b.held)return;b.still=0;b.ease=1;b.soft?.wake();if(!b.asleep)return;b.asleep=false;for(const t of this.tools)if(t!==b&&t.asleep&&this.near(b,t))this.wake(t)}
  wakeAround(b){for(const t of this.tools)if(t!==b&&t.asleep&&this.near(b,t))this.wake(t)}
- get busy(){return !!this.pull||this.tools.some(t=>!t.asleep)||this.doors.some(d=>!d.asleep)}
+ get busy(){return !!this.pull||this.softs.some(s=>s.awake)||this.tools.some(t=>!t.asleep)||this.doors.some(d=>!d.asleep)}
  // a tool moved by a recording: it follows the given pose and has no mass until released
  follow(b,p,q){if(this.pull?.b===b)this.release();b.held=true;b.asleep=true;b.v.fill(0);b.w.fill(0);this.setPose(b,p,q)}
  letGo(b){if(!b.held)return;b.held=false;b.asleep=true;this.wake(b)}
- reset(b){b.held=false;b.v.fill(0);b.w.fill(0);b.asleep=true;b.still=0;this.setPose(b,b.data.p,b.data.q)}
+ reset(b){b.held=false;b.v.fill(0);b.w.fill(0);b.asleep=true;b.still=0;this.setPose(b,b.data.p,b.data.q);if(b.soft){b.soft.reset(b.data.rest);b.soft.awake=false}}
  // door moved by a click or a recording
  driveDoor(b,q){if(Math.abs(q-b.q)<1e-7)return;b.drive=q;b.asleep=false;b.still=0}
  // ---------- pulling ----------
@@ -160,17 +162,17 @@ export class World{
   const n=[0,1,2].map(i=>-(Q[3*i]*e[0]+Q[3*i+1]*e[1]+Q[3*i+2]*e[2])),L=Math.hypot(...n);if(L>F)for(let i=0;i<3;i++)n[i]*=F/L;
   push(b,rx,ry,rz,n[0],n[1],n[2]);P.force=Math.min(L,F)/H}
  // ---------- one tick: find contacts once, then a few small solver steps ----------
- step(dt){this.acc=Math.min(this.acc+dt,.05);let n=0;while(this.acc>=TICK-1e-9){this.acc-=TICK;this.tick();n++}return n}
+ step(dt){this.acc=Math.min(this.acc+dt,.034);let n=0;while(this.acc>=TICK-1e-9){this.acc-=TICK;this.tick();for(const s of this.softs)if(s.awake||!s.b.asleep){s.awake=true;s.tick(TICK)}n++}return n}
  findContacts(){
   const list=[],raw=[],seenOld=this.old;this.old=new Map();
   const add=(A,B,a,b,key,margin)=>{const n=collide(a,b,margin,raw,key,seenOld.get(key)?.n);if(!n)return;
    const [nx,ny,nz]=n,mu=B.kind?Math.sqrt(a.mu*b.mu):a.mu;let tx,ty,tz;if(Math.abs(nx)<.57){tx=0;ty=nz;tz=-ny}else{tx=-nz;ty=0;tz=nx}const l=Math.hypot(tx,ty,tz);tx/=l;ty/=l;tz/=l;
    const ux=ny*tz-nz*ty,uy=nz*tx-nx*tz,uz=nx*ty-ny*tx,pts=[],prev=seenOld.get(key);
-   for(let k=0;k<raw.length;k+=4){const x=raw[k],y=raw[k+1],z=raw[k+2],q={x,y,z,s:raw[k+3],ax:x-A.p[0],ay:y-A.p[1],az:z-A.p[2],bx:x-B.p[0],by:y-B.p[1],bz:z-B.p[2],j:0,j1:0,j2:0,total:0};
+   for(let k=0;k<raw.length;k+=4){const x=raw[k],y=raw[k+1],z=raw[k+2],q={x,y,z,s:raw[k+3],ax:x-A.p[0],ay:y-A.p[1],az:z-A.p[2],bx:x-B.p[0],by:y-B.p[1],bz:z-B.p[2],j:0,j1:0,j2:0,js:0};
     const mass=(X,Y,Z)=>{const m=invMass(A,q.ax,q.ay,q.az,X,Y,Z)+invMass(B,q.bx,q.by,q.bz,X,Y,Z);return m>0?1/m:0};q.m=mass(nx,ny,nz);q.m1=mass(tx,ty,tz);q.m2=mass(ux,uy,uz);
-    if(prev&&prev.n[0]*nx+prev.n[1]*ny+prev.n[2]*nz>.97){let bd=2.5e-4,bp=null;for(const o of prev.pts){const d=(o.x-x)**2+(o.y-y)**2+(o.z-z)**2;if(d<bd){bd=d;bp=o}}if(bp){q.j=bp.j;const f1=bp.j1*prev.t[0]+bp.j2*prev.u[0],f2=bp.j1*prev.t[1]+bp.j2*prev.u[1],f3=bp.j1*prev.t[2]+bp.j2*prev.u[2];q.j1=f1*tx+f2*ty+f3*tz;q.j2=f1*ux+f2*uy+f3*uz}}
+    if(prev&&prev.n[0]*nx+prev.n[1]*ny+prev.n[2]*nz>.97){let bd=2.5e-4,bp=null;for(const o of prev.pts){const d=(o.x-x)**2+(o.y-y)**2+(o.z-z)**2;if(d<bd){bd=d;bp=o}}if(bp){q.j=bp.j;q.js=bp.js;const f1=bp.j1*prev.t[0]+bp.j2*prev.u[0],f2=bp.j1*prev.t[1]+bp.j2*prev.u[1],f3=bp.j1*prev.t[2]+bp.j2*prev.u[2];q.j1=f1*tx+f2*ty+f3*tz;q.j2=f1*ux+f2*uy+f3*uz}}
     pts.push(q)}
-   const c={A,B,n,t:[tx,ty,tz],u:[ux,uy,uz],mu,pts};list.push(c);this.old.set(key,c)};
+   const c={A,B,n,t:[tx,ty,tz],u:[ux,uy,uz],mu,pts,spring:a.spring||b.spring};list.push(c);this.old.set(key,c)};
   this.tools.forEach((A,ia)=>{
    const sp=Math.hypot(...A.v)+Math.hypot(...A.w)*A.reach,m=.004+Math.min(sp,MAXV*2)*TICK*1.3+(this.pull?.b===A?2.5*World.PULL*A.im*TICK*TICK:0);   // look ahead as far as it can get in one tick
    if(!A.asleep){const cand=[];this.tag++;
@@ -201,12 +203,15 @@ export class World{
   // sleeping or replayed tools act as fixed objects during this tick
   const list=this.contacts.map(c=>({...c,A:c.A.asleep||c.A.held?FIXED:c.A,B:c.B.kind===1&&(c.B.asleep||c.B.held)?FIXED:c.B}));
   for(const c of list)if(c.A===FIXED||(c.B===FIXED&&c.A.kind))for(const q of c.pts){const mass=(X,Y,Z)=>{const m=invMass(c.A,q.ax,q.ay,q.az,X,Y,Z)+invMass(c.B,q.bx,q.by,q.bz,X,Y,Z);return m>0?1/m:0};q.m=mass(...c.n);q.m1=mass(...c.t);q.m2=mass(...c.u)}
+  // yarn and bristles: a spring shared by all points that touch, and a hard stop when they are pressed flat
+  const share=new Map();for(const c of list)if(c.spring)share.set(c.spring,(share.get(c.spring)||0)+c.pts.length);
+  for(const c of list)if(c.spring)for(const q of c.pts){const k=c.spring[0]/share.get(c.spring),d=1.1*Math.sqrt(k*Math.max(q.m,1e-4));q.g=1/(H*(d+H*k));q.b=k/(d+H*k)}
   const bodies=[...act,...doors];for(const b of bodies){b.dp.fill(0);b.dr.fill(0)}
   for(let s=0;s<SUB;s++){
    for(const b of act){b.v[2]-=G*H;const pulled=this.pull?.b===b,a=1/(1+H*.08),w=1/(1+H*(pulled?2.2:.35));for(let i=0;i<3;i++){b.v[i]*=a;b.w[i]*=w}}
    for(const d of doors)if(d.drive===null){d.qd/=1+H*d.damp/d.inertia;const f=H*d.hold/d.inertia;if(this.pull?.b!==d)d.qd=Math.abs(d.qd)<f?0:d.qd-Math.sign(d.qd)*f;doorVel(d)}
    if(this.pull)this.solvePull();
-   for(const c of list)for(const q of c.pts){const [nx,ny,nz]=c.n,t=c.t,u=c.u,x=nx*q.j+t[0]*q.j1+u[0]*q.j2,y=ny*q.j+t[1]*q.j1+u[1]*q.j2,z=nz*q.j+t[2]*q.j1+u[2]*q.j2;push(c.A,q.ax,q.ay,q.az,-x,-y,-z);push(c.B,q.bx,q.by,q.bz,x,y,z)}
+   for(const c of list)for(const q of c.pts){const [nx,ny,nz]=c.n,t=c.t,u=c.u,J=q.j+q.js,x=nx*J+t[0]*q.j1+u[0]*q.j2,y=ny*J+t[1]*q.j1+u[1]*q.j2,z=nz*J+t[2]*q.j1+u[2]*q.j2;push(c.A,q.ax,q.ay,q.az,-x,-y,-z);push(c.B,q.bx,q.by,q.bz,x,y,z)}
    this.solve(list,true);this.solve(list,true);
    for(const b of act){const v=Math.hypot(...b.v),w=Math.hypot(...b.w);if(v>MAXV)for(let i=0;i<3;i++)b.v[i]*=MAXV/v;if(w>MAXW)for(let i=0;i<3;i++)b.w[i]*=MAXW/w;for(let i=0;i<3;i++){b.dp[i]+=b.v[i]*H;b.dr[i]+=b.w[i]*H}}
    for(const d of doors){let q=d.q+d.qd*H;if(d.drive===null){if(q<0){q=0;d.qd=0}if(q>d.hiq){q=d.hiq;d.qd=0}}const e=q-d.q;d.q=q;const o=d.slide?d.dp:d.dr;for(let i=0;i<3;i++)o[i]+=d.axis[i]*e;doorVel(d)}
@@ -220,17 +225,19 @@ export class World{
    const m=b.mark;let turn=0;if(m)for(let i=0;i<4;i++)turn+=m[3+i]*b.q[i];
    if(this.pull?.b===b||!m||Math.hypot(b.p[0]-m[0],b.p[1]-m[1],b.p[2]-m[2])>.001*b.ease||1-Math.abs(turn)>1.5e-5*b.ease*b.ease){b.still=0;b.mark=[...b.p,...b.q]}else b.still+=TICK;b.ease=this.pull?.b===b?1:Math.min(6,b.ease+TICK*.5)}
   // sleep only on something, and only when every touching tool is quiet as well
-  if(!this.noSleep)for(const b of act)if(b.still>.6&&list.some(c=>(c.A===b||c.B===b)&&c.pts.some(q=>q.j>0))&&!list.some(c=>{const o=c.A===b?c.B:c.B===b?c.A:null;return o&&o.kind===1&&!o.asleep&&o.still<.3})){b.asleep=true;b.v.fill(0);b.w.fill(0)}}
+  if(!this.noSleep)for(const b of act)if(b.still>.6&&list.some(c=>(c.A===b||c.B===b)&&c.pts.some(q=>q.j+q.js>0))&&!list.some(c=>{const o=c.A===b?c.B:c.B===b?c.A:null;return o&&o.kind===1&&!o.asleep&&o.still<.3})){b.asleep=true;b.v.fill(0);b.w.fill(0)}}
  solve(list,bias){
-  for(const c of list){const {A,B,n,t,u,mu}=c,av=A.v,aw=A.w,bv=B.v,bw=B.w,nx=n[0],ny=n[1],nz=n[2];
+  for(const c of list){const {A,B,n,t,u,mu}=c,flat=c.spring?c.spring[1]:0,av=A.v,aw=A.w,bv=B.v,bw=B.w,nx=n[0],ny=n[1],nz=n[2];
    for(const q of c.pts){
     let x=bv[0]+bw[1]*q.bz-bw[2]*q.by-av[0]-aw[1]*q.az+aw[2]*q.ay,y=bv[1]+bw[2]*q.bx-bw[0]*q.bz-av[1]-aw[2]*q.ax+aw[0]*q.az,z=bv[2]+bw[0]*q.by-bw[1]*q.bx-av[2]-aw[0]*q.ay+aw[1]*q.ax;
-    const a=A.dp,b=B.dp,r=A.dr,s=B.dr,sep=q.s+SLOP+nx*(b[0]+s[1]*q.bz-s[2]*q.by-a[0]-r[1]*q.az+r[2]*q.ay)+ny*(b[1]+s[2]*q.bx-s[0]*q.bz-a[1]-r[2]*q.ax+r[0]*q.az)+nz*(b[2]+s[0]*q.by-s[1]*q.bx-a[2]-r[0]*q.ay+r[1]*q.ax);
+    const a=A.dp,b=B.dp,r=A.dr,s=B.dr;let sep=q.s+SLOP+nx*(b[0]+s[1]*q.bz-s[2]*q.by-a[0]-r[1]*q.az+r[2]*q.ay)+ny*(b[1]+s[2]*q.bx-s[0]*q.bz-a[1]-r[2]*q.ax+r[0]*q.az)+nz*(b[2]+s[0]*q.by-s[1]*q.bx-a[2]-r[0]*q.ay+r[1]*q.ax);
+    if(flat){const js=Math.max(0,q.js-(x*nx+y*ny+z*nz+q.b*sep+q.g*q.js)*(q.m>0?1/(1/q.m+q.g):0)),d=js-q.js;q.js=js;sep+=flat;
+     if(d){push(A,q.ax,q.ay,q.az,-d*nx,-d*ny,-d*nz);push(B,q.bx,q.by,q.bz,d*nx,d*ny,d*nz);x=bv[0]+bw[1]*q.bz-bw[2]*q.by-av[0]-aw[1]*q.az+aw[2]*q.ay;y=bv[1]+bw[2]*q.bx-bw[0]*q.bz-av[1]-aw[2]*q.ax+aw[0]*q.az;z=bv[2]+bw[0]*q.by-bw[1]*q.bx-av[2]-aw[0]*q.ay+aw[1]*q.ax}}
     let e=0,ms=1,is=0;if(sep>0)e=sep/H;else if(bias){e=Math.max(CS.rate*sep,-2);ms=CS.mass;is=CS.imp}
     const j=Math.max(0,q.j-q.m*ms*(x*nx+y*ny+z*nz+e)-is*q.j),d=j-q.j;q.j=j;
     if(d){push(A,q.ax,q.ay,q.az,-d*nx,-d*ny,-d*nz);push(B,q.bx,q.by,q.bz,d*nx,d*ny,d*nz)}
     x=bv[0]+bw[1]*q.bz-bw[2]*q.by-av[0]-aw[1]*q.az+aw[2]*q.ay;y=bv[1]+bw[2]*q.bx-bw[0]*q.bz-av[1]-aw[2]*q.ax+aw[0]*q.az;z=bv[2]+bw[0]*q.by-bw[1]*q.bx-av[2]-aw[0]*q.ay+aw[1]*q.ax;
-    let j1=q.j1-q.m1*(x*t[0]+y*t[1]+z*t[2]),j2=q.j2-q.m2*(x*u[0]+y*u[1]+z*u[2]);const l=Math.hypot(j1,j2),mx=mu*q.j;if(l>mx){const k=l>0?mx/l:0;j1*=k;j2*=k}
+    let j1=q.j1-q.m1*(x*t[0]+y*t[1]+z*t[2]),j2=q.j2-q.m2*(x*u[0]+y*u[1]+z*u[2]);const l=Math.hypot(j1,j2),mx=mu*(q.j+q.js);if(l>mx){const k=l>0?mx/l:0;j1*=k;j2*=k}
     const d1=j1-q.j1,d2=j2-q.j2;q.j1=j1;q.j2=j2;if(d1||d2){const X=d1*t[0]+d2*u[0],Y=d1*t[1]+d2*u[1],Z=d1*t[2]+d2*u[2];push(A,q.ax,q.ay,q.az,-X,-Y,-Z);push(B,q.bx,q.by,q.bz,X,Y,Z)}}}}
 }
 World.PULL_DOOR=45;World.PULL=16; // newtons, the most the pointer can pull a tool with; light tools get less, so that they are not forced into walls
